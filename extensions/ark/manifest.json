@@ -1,0 +1,22 @@
+{
+  "id": "ark",
+  "name": "火山方舟",
+  "entry": "worker.mjs",
+  "credentials": [
+    { "name": "ARK_API_KEY", "label": "火山方舟 API Key", "env": "ARK_API_KEY" }
+  ],
+  "models": [
+    {
+      "id": "seedream",
+      "label": "Seedream",
+      "description": "文字生成图片、参考图生成和图像编辑",
+      "modelEnv": "ARK_SEEDREAM_MODEL"
+    },
+    {
+      "id": "seedance",
+      "label": "Seedance",
+      "description": "异步视频生成、参考图和参考视频编辑",
+      "modelEnv": "ARK_SEEDANCE_MODEL"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+<section class="chat-panel" aria-label="对话">
+  <div class="chat-scroll" ref="scroll">
+    <div v-if="!detail?.messages.length" class="chat-empty">
+      <div class="chat-symbol" aria-hidden="true">›_</div>
+      <h1>{{ detail ? '开始对话' : project ? '在项目中开始对话' : '选择一个本地项目' }}</h1>
+      <p v-if="detail">描述你想完成的工作，主模型会安排任务并汇报结果。</p>
+      <p v-else-if="project && !ready">先设置主对话、路由和默认执行模型。</p>
+      <p v-else-if="project">为 {{ project.name }} 新建会话后开始工作。</p>
+      <p v-else>添加项目目录，给执行模型一个读写文件和运行命令的位置。</p>
+      <button v-if="!project" class="btn primary" @click="$emit('project')"><span aria-hidden="true">＋</span> 添加项目</button>
+      <button v-else-if="!detail && !ready" class="btn primary" @click="$emit('routing')">配置路由</button>
+      <button v-else-if="!detail" class="btn primary" @click="$emit('session')">新建对话</button>
+    </div>
+    <div v-else class="messages">
+      <article v-for="message in detail.messages" :key="message.id" class="message" :class="message.role">
+        <div class="message-header">
+          <span class="speaker-mark" aria-hidden="true">{{ message.role === 'user' ? '你' : 'π' }}</span>
+          <strong>{{ message.role === 'user' ? '你' : detail.session.master.label }}</strong>
+          <time :datetime="message.createdAt">{{ clock(message.createdAt) }}</time>
+          <span v-if="message.status === 'streaming'" class="message-status">回复中</span>
+          <span v-else-if="message.status === 'failed'" class="warning-text">执行失败</span>
+          <span v-else-if="message.status === 'cancelled'" class="muted">已停止</span>
+        </div>
+        <div v-if="message.attachments.length" class="attachment-row">
+          <span v-for="file in message.attachments" :key="file.id" class="attachment-chip">{{ file.name }}</span>
+        </div>
+        <div class="message-body">
+          <template v-for="(part, index) in parts(message.text)" :key="index">
+            <figure v-if="part.code" class="code-block">
+              <figcaption v-if="part.language">{{ part.language }}</figcaption>
+              <pre><code>{{ part.text }}</code></pre>
+            </figure>
+            <div v-else class="message-text">{{ part.text }}</div>
+          </template>
+          <span v-if="!message.text && message.status === 'streaming'" class="typing" aria-label="正在等待模型响应"><i></i><i></i><i></i></span>
+        </div>
+      </article>
+    </div>
+  </div>
+  <div class="composer-wrap">
+    <form class="composer" @submit.prevent="$emit('send')">
+      <div v-if="attachments.length" class="attachment-row">
+        <span v-for="file in attachments" :key="file.id" class="attachment-chip">
+          {{ file.name }} <button type="button" class="chip-remove" :aria-label="'移除 ' + file.name" @click="$emit('remove', file.id)">×</button>
+        </span>
+      </div>
+      <textarea id="chat-input" aria-label="发给主模型的消息" rows="3" maxlength="32000"
+        :value="modelValue" :disabled="!detail || busy"
+        :placeholder="busy ? '当前对话正在执行…' : '给主模型发送消息…'"
+        @input="$emit('update:modelValue', $event.target.value)"
+        @keydown.ctrl.enter.prevent="$emit('send')" @keydown.meta.enter.prevent="$emit('send')"></textarea>
+      <div class="composer-actions">
+        <div class="inline-actions">
+          <button type="button" class="btn quiet" :disabled="!detail || busy || uploading" @click="fileInput?.click()">
+            <span aria-hidden="true">＋</span> {{ uploading ? '上传中…' : '附件' }}
+          </button>
+          <input ref="fileInput" type="file" multiple hidden
+            @change="$emit('attach', $event.target.files); $event.target.value = ''">
+          <kbd>Ctrl ↵</kbd>
+        </div>
+        <button v-if="busy" type="button" class="btn stop" @click="$emit('cancel')"><span aria-hidden="true">■</span> 停止执行</button>
+        <button v-else class="btn primary" :disabled="!detail || (!modelValue.trim() && !attachments.length) || sending || uploading">
+          发送 <span aria-hidden="true">↑</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</section>

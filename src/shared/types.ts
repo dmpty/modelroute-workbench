@@ -1,0 +1,152 @@
+export type ModelKind = 'pi' | 'devin' | 'script';
+export type Role = 'master' | 'router' | 'worker';
+
+export interface Model {
+  id: string;
+  kind: ModelKind;
+  provider: string;
+  modelId: string;
+  label: string;
+  roles: Role[];
+  available: boolean;
+  image?: boolean;
+  toolCalling?: boolean;
+}
+
+export interface Routing {
+  masterId: string;
+  routerId: string;
+  defaultWorkerId: string;
+  rules: { description: string; modelId: string }[];
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  directory: string;
+  createdAt: string;
+}
+
+export interface Session {
+  id: string;
+  projectId: string;
+  master: Model;
+  title: string;
+  status: 'idle' | 'running';
+  updatedAt: string;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+}
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  attachments: Attachment[];
+  status: 'streaming' | 'done' | 'failed' | 'cancelled';
+  createdAt: string;
+}
+
+export type TaskState = 'waiting' | 'routing' | 'running' | 'cancelling'
+  | 'succeeded' | 'failed' | 'cancelled' | 'skipped';
+
+export interface Artifact {
+  path: string;
+  name: string;
+  kind: 'image' | 'video' | 'file';
+}
+
+export interface TaskResult {
+  status: 'succeeded' | 'failed' | 'cancelled' | 'skipped';
+  summary: string;
+  files: string[];
+  artifacts: Artifact[];
+  error?: string;
+}
+
+export interface Activity {
+  kind: 'tool' | 'info' | 'warning';
+  title: string;
+  detail?: string;
+  at: string;
+}
+
+export interface Task {
+  id: string;
+  sessionId: string;
+  batchId: string;
+  key: string;
+  title: string;
+  prompt: string;
+  dependsOn: string[];
+  writes?: string[];
+  state: TaskState;
+  model?: Model;
+  current?: string;
+  percent?: number;
+  activity: Activity[];
+  result?: TaskResult;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Approval {
+  id: string;
+  taskId?: string;
+  title: string;
+  detail?: string;
+  type: 'choice' | 'input';
+  options?: { value: string; label: string }[];
+}
+
+export interface SessionDetail {
+  session: Session;
+  messages: Message[];
+  tasks: Task[];
+  approvals: Approval[];
+  activity: Activity[];
+}
+
+export interface ScriptInfo {
+  id: string;
+  name: string;
+  directory: string;
+  enabled: boolean;
+  builtIn: boolean;
+  credentials: { name: string; label: string; configured: boolean }[];
+  models: { id: string; label: string; description: string; remoteModel?: string; configurable: boolean }[];
+}
+
+export interface ProviderInfo {
+  id: string;
+  label: string;
+  configured: boolean;
+  oauth: boolean;
+  custom: boolean;
+}
+
+export interface AuthFlow {
+  id: string;
+  status: 'pending' | 'succeeded' | 'failed' | 'cancelled';
+  message: string;
+  url?: string;
+  code?: string;
+  input?: { message: string; options?: { id: string; label: string }[] };
+}
+
+export interface ModelSettings {
+  models: Model[];
+  providers: ProviderInfo[];
+  scripts: ScriptInfo[];
+  devin: { available: boolean; signedIn: boolean; message: string };
+  piError?: string;
+}
+
+export const busyTaskStates: TaskState[] = ['waiting', 'routing', 'running', 'cancelling'];
+export const attachmentLimit = 18 * 1024 * 1024;
+export const totalAttachmentLimit = 22 * 1024 * 1024;

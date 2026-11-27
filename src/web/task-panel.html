@@ -1,0 +1,78 @@
+<aside class="task-pane" aria-label="任务">
+  <div class="pane-head">
+    <h2>任务</h2>
+    <span v-if="active" class="active-count"><i class="dot live"></i>{{ active }} 个进行中</span>
+  </div>
+  <div class="task-scroll">
+    <article v-for="approval in detail?.approvals" :key="approval.id" class="approval-card" aria-live="polite">
+      <div class="approval-label">等待审批</div>
+      <strong>{{ approval.title }}</strong>
+      <pre v-if="approval.detail">{{ approval.detail }}</pre>
+      <form v-if="approval.type === 'input'" class="approval-input" @submit.prevent="$emit('approve', approval.id, values[approval.id] || '')">
+        <input v-model="values[approval.id]" :aria-label="approval.title">
+        <button class="btn primary sm">提交</button>
+        <button type="button" class="btn sm" @click="$emit('approve', approval.id, null)">取消</button>
+      </form>
+      <div v-else class="inline-actions wrap">
+        <button v-for="option in approval.options" :key="option.value" class="btn sm"
+          @click="$emit('approve', approval.id, option.value)">{{ option.label }}</button>
+      </div>
+    </article>
+    <div v-if="!tasks.length && !detail?.approvals.length" class="task-empty">
+      <span class="task-empty-icon" aria-hidden="true">☷</span>
+      <p>暂无任务</p>
+      <span>主模型分发工作后，进度和结果会出现在这里。</span>
+    </div>
+    <details v-for="task in tasks" :key="task.id" class="task-card" :open="busyTaskStates.includes(task.state)">
+      <summary>
+        <span class="dot" :class="task.state"></span>
+        <div class="task-heading">
+          <strong>{{ task.title }}</strong>
+          <span>{{ task.model ? providerNames[task.model.kind] + ' · ' + task.model.label : '待分配' }}</span>
+        </div>
+        <span class="status-tag" :class="task.state">{{ labels[task.state] }}</span>
+      </summary>
+      <div class="task-body">
+        <p class="task-prompt">{{ task.prompt }}</p>
+        <dl v-if="task.dependsOn.length || task.writes !== undefined" class="task-data">
+          <template v-if="task.dependsOn.length"><dt>依赖</dt><dd>{{ task.dependsOn.join('、') }}</dd></template>
+          <template v-if="task.writes !== undefined"><dt>写入</dt><dd>{{ task.writes.join('、') || '只读' }}</dd></template>
+        </dl>
+        <p v-if="task.current" class="muted">{{ task.current }}</p>
+        <progress v-if="task.percent != null" :value="task.percent" max="100" :aria-label="task.title + '的进度'"></progress>
+        <p v-if="task.result" class="task-result">{{ task.result.summary }}</p>
+        <p v-if="task.result?.error" class="warning-text break">{{ task.result.error }}</p>
+        <ul v-if="task.result?.files.length" class="file-list">
+          <li v-for="file in task.result.files" :key="file"><code>{{ file }}</code></li>
+        </ul>
+        <div v-if="task.result?.artifacts.length" class="artifacts">
+          <div v-for="(file, index) in task.result.artifacts" :key="file.path" class="artifact">
+            <img v-if="file.kind === 'image'" :src="artifactUrl(task.id, index) + '?preview=1'" :alt="file.name" loading="lazy">
+            <video v-else-if="file.kind === 'video'" :src="artifactUrl(task.id, index) + '?preview=1'" controls preload="none"></video>
+            <a :href="artifactUrl(task.id, index)" download>{{ file.name }} <span aria-hidden="true">↓</span></a>
+          </div>
+        </div>
+        <details v-if="task.activity.length" class="tool-log">
+          <summary>工具与进度 <span>{{ task.activity.length }}</span></summary>
+          <ol>
+            <li v-for="(event, index) in task.activity" :key="index">
+              <time>{{ clock(event.at) }}</time><span :class="{ 'warning-text': event.kind === 'warning' }">
+                {{ event.title }}<small v-if="event.detail">{{ event.detail }}</small>
+              </span>
+            </li>
+          </ol>
+        </details>
+        <button v-if="busyTaskStates.includes(task.state) && task.state !== 'cancelling'" class="btn stop sm"
+          @click="$emit('cancel', task.id)">取消任务</button>
+      </div>
+    </details>
+    <details v-if="detail?.activity.length" class="tool-log master-log">
+      <summary>主模型活动 <span>{{ detail.activity.length }}</span></summary>
+      <ol>
+        <li v-for="(event, index) in detail.activity" :key="index">
+          <time>{{ clock(event.at) }}</time><span>{{ event.title }}<small v-if="event.detail">{{ event.detail }}</small></span>
+        </li>
+      </ol>
+    </details>
+  </div>
+</aside>

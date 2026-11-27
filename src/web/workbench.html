@@ -1,0 +1,96 @@
+<div class="workbench">
+  <header class="topbar">
+    <button class="brand" @click="tab = 'chat'" aria-label="Pi 开发工作台">
+      <span class="brand-mark" aria-hidden="true">π</span><span>Pi 开发工作台</span>
+    </button>
+    <nav class="main-tabs" aria-label="主导航">
+      <button v-for="item in tabs" :key="item.id" :class="{ selected: tab === item.id }"
+        :aria-current="tab === item.id ? 'page' : undefined" @click="tab = item.id">{{ item.label }}</button>
+    </nav>
+    <div class="connection" role="status"><i class="dot" :class="{ live: connection === '本地已连接' }"></i>{{ connection }}</div>
+  </header>
+  <div class="layout" :class="{ 'settings-layout': tab !== 'chat', 'show-mobile-tasks': mobileTasks }">
+    <aside class="sidebar" aria-label="项目与对话">
+      <div class="side-section">
+        <div class="side-heading"><h2>项目</h2><button class="btn icon" title="添加项目" aria-label="添加项目" @click="showProject">＋</button></div>
+        <button v-for="item in state.projects" :key="item.id" class="project-button" :class="{ active: projectId === item.id }"
+          :title="item.directory" :aria-pressed="projectId === item.id" @click="openProject(item.id); tab = 'chat'">
+          <span class="folder-icon" aria-hidden="true"></span>
+          <span class="item-text"><strong>{{ item.name }}</strong><small>{{ item.directory }}</small></span>
+        </button>
+        <button v-if="!state.projects.length" class="side-add" @click="showProject"><span aria-hidden="true">＋</span> 添加本地目录</button>
+      </div>
+      <div class="side-section session-list">
+        <div class="side-heading"><h2>对话</h2><button class="btn icon" title="新建对话" aria-label="新建对话" @click="addSession">＋</button></div>
+        <button v-for="session in sessions" :key="session.id" class="session-button"
+          :class="{ active: sessionId === session.id }" :aria-pressed="sessionId === session.id" @click="openSession(session.id)">
+          <i class="dot" :class="{ live: session.status === 'running' }"></i>
+          <span>{{ session.title }}</span>
+        </button>
+        <p v-if="!sessions.length" class="side-empty">还没有对话</p>
+      </div>
+      <div class="sidebar-foot">
+        <button class="btn quiet" @click="tab = 'models'"><span aria-hidden="true">⚙</span> 模型与凭证</button>
+      </div>
+    </aside>
+    <main class="main-area">
+      <div v-if="tab === 'chat'" class="workspace-header">
+        <div class="workspace-title">
+          <div>
+            <h2>{{ project?.name || '工作区' }}</h2>
+            <p v-if="project" :title="project.directory">{{ project.directory }}</p>
+          </div>
+          <button class="btn sm mobile-task-toggle" :aria-expanded="mobileTasks" @click="mobileTasks = !mobileTasks">
+            {{ mobileTasks ? '隐藏任务' : '显示任务' }}
+          </button>
+        </div>
+        <div class="route-line" aria-label="会话模型">
+          <template v-for="(route, index) in routes" :key="route.role">
+            <span v-if="index" class="route-arrow" aria-hidden="true">→</span>
+            <button @click="tab = 'routing'" :title="modelLabel(route.model)">
+              <span class="route-role">{{ route.role }}</span><span>{{ modelLabel(route.model) }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
+      <Chat v-if="tab === 'chat'" :project="project" :detail="active" :ready="ready" :sending="sending"
+        :attachments="attachments" :uploading="uploading" v-model="text"
+        @attach="upload" @remove="attachments = attachments.filter(item => item.id !== $event)" @send="send"
+        @cancel="command('/sessions/' + sessionId + '/cancel')" @project="showProject" @session="addSession" @routing="tab = 'routing'" />
+      <div v-show="tab === 'models'" class="settings-scroll">
+        <ModelManager v-if="catalog" :catalog="catalog" @refresh="refresh(true)" @error="notice" />
+      </div>
+      <div v-show="tab === 'routing'" class="settings-scroll">
+        <RoutingEditor :value="state.routing" :models="catalog?.models || []" @saved="state.routing = $event"
+          @models="tab = 'models'" @error="notice" />
+      </div>
+    </main>
+    <TaskPanel v-if="tab === 'chat'" :detail="active" @cancel="command('/tasks/' + $event + '/cancel')"
+      @approve="(id, value) => command('/sessions/' + sessionId + '/approvals/' + id, { value })" />
+  </div>
+  <dialog ref="dialog" class="project-dialog">
+    <div class="dialog-head"><div><h2>添加项目</h2><p>选择要用于 Agent 执行的本地目录。</p></div>
+      <button class="btn icon" type="button" aria-label="关闭" @click="dialog.close()">×</button>
+    </div>
+    <form class="dialog-form" @submit.prevent="addProject">
+      <label class="field"><span>项目目录</span><input v-model="directory" required placeholder="输入绝对路径或浏览下方目录"></label>
+      <div class="browser-head">
+        <button class="btn sm" type="button" :disabled="folderList?.parent == null" @click="browse(folderList.parent)">↑ 上一级</button>
+        <span :title="folderList?.directory">{{ folderList?.directory || '本地位置' }}</span>
+        <button v-if="folderList?.directory" class="btn sm" type="button" @click="directory = folderList.directory">选此目录</button>
+      </div>
+      <div class="directory-list">
+        <button v-for="path in folderList?.entries" :key="path" type="button" :title="path" @click="directory = path; browse(path)">
+          <span class="folder-icon" aria-hidden="true"></span>{{ leaf(path) }}<span aria-hidden="true">›</span>
+        </button>
+        <p v-if="!folderList?.entries.length" class="muted">没有可浏览的子目录</p>
+      </div>
+      <label class="field"><span>项目名称（可选）</span><input v-model="projectName" maxlength="120" placeholder="默认使用目录名称"></label>
+      <div class="sheet-actions"><button class="btn" type="button" @click="dialog.close()">取消</button><button class="btn primary">添加项目</button></div>
+      <p v-if="error" class="warning-text" role="alert">{{ error }}</p>
+    </form>
+  </dialog>
+  <div v-if="error" class="error-toast" role="alert">
+    <span>{{ error }}</span><button class="btn icon" aria-label="关闭错误提示" @click="error = ''">×</button>
+  </div>
+</div>

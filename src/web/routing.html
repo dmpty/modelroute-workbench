@@ -1,0 +1,47 @@
+<section class="settings-sheet" aria-label="路由配置">
+  <div class="sheet-head"><div><h1>路由配置</h1><p>为主会话、任务判断和执行选择模型。</p></div>
+    <button class="btn" @click="$emit('models')">管理模型</button>
+  </div>
+  <form @submit.prevent="save">
+    <div class="setting-card">
+      <h2>模型角色</h2>
+      <div class="roles-form">
+        <label v-for="field in roles" :key="field.role" class="field">
+          <strong>{{ field.label }}</strong>
+          <span>{{ field.description }}</span>
+          <select v-model="form[field.key]" required>
+            <option value="" disabled>选择{{ field.label }}模型</option>
+            <option v-if="form[field.key] && !options(field.role).some(model => model.id === form[field.key])"
+              :value="form[field.key]" disabled>{{ form[field.key] }}（不可用）</option>
+            <option v-for="model in options(field.role)" :key="model.id" :value="model.id">{{ label(model) }}</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="setting-card">
+      <div class="card-heading"><div><h2>任务规则</h2><p>用自然语言描述模型适用的工作。</p></div>
+        <button class="btn sm" type="button" :disabled="!options('worker').length || form.rules.length >= 32"
+          @click="form.rules.push({ description: '', modelId: '' })">＋ 添加规则</button>
+      </div>
+      <p v-if="!form.rules.length" class="muted">还没有规则。任务会使用默认模型。</p>
+      <div v-for="(rule, index) in form.rules" :key="index" class="rule-row">
+        <textarea v-model="rule.description" :aria-label="'规则 ' + (index + 1)" rows="2" maxlength="3000"
+          required placeholder="例如，界面和交互设计"></textarea>
+        <select v-model="rule.modelId" :aria-label="'规则 ' + (index + 1) + ' 的执行模型'" required>
+          <option value="" disabled>执行模型</option>
+          <option v-if="rule.modelId && !options('worker').some(model => model.id === rule.modelId)" :value="rule.modelId" disabled>
+            {{ rule.modelId }}（不可用）
+          </option>
+          <option v-for="model in options('worker')" :key="model.id" :value="model.id">{{ label(model) }}</option>
+        </select>
+        <button class="btn quiet" type="button" :aria-label="'移除规则 ' + (index + 1)" @click="form.rules.splice(index, 1)">×</button>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <span v-if="saved" class="success-text" role="status">已保存</span>
+      <button class="btn primary" :disabled="saving || !options('master').length || !options('router').length || !options('worker').length">
+        {{ saving ? '保存中…' : '保存路由配置' }}
+      </button>
+    </div>
+  </form>
+</section>
