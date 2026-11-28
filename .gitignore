@@ -1,3 +1,4 @@
+.idea
 node_modules/
 dist/
 coverage/
@@ -10,9 +11,8 @@ npm-debug.log*
 .pi-devin/
 .pi-devin-data/
 .pi-devin-artifacts/
+promo-video
 
 # Local development notes
 /AGENTS.md
-/docs/implementation-decisions.md
-/docs/superpowers/
-/pi-devin-router-requirements-v2.md
+/docs/*
