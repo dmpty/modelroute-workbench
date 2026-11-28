@@ -2,7 +2,7 @@ import { fork } from 'node:child_process';
 import { realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Model, ScriptInfo, TaskResult } from '../shared/types.js';
+import type { ApprovalMode, Model, ScriptInfo, TaskResult } from '../shared/types.js';
 import { type Config, type Redactor, readJson } from './config.js';
 import { exited } from './process.js';
 import type { StoredAttachment } from './store.js';
@@ -34,6 +34,7 @@ interface Extension {
 
 export interface ScriptRequest {
   taskId: string;
+  approvalMode: ApprovalMode;
   modelId: string;
   remoteModel?: string;
   prompt: string;

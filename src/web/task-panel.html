@@ -33,14 +33,14 @@
         <span class="status-tag" :class="task.state">{{ labels[task.state] }}</span>
       </summary>
       <div class="task-body">
-        <p class="task-prompt">{{ task.prompt }}</p>
+        <MarkdownReply class="task-prompt" :text="task.prompt" :session-id="task.sessionId" />
         <dl v-if="task.dependsOn.length || task.writes !== undefined" class="task-data">
           <template v-if="task.dependsOn.length"><dt>依赖</dt><dd>{{ task.dependsOn.join('、') }}</dd></template>
           <template v-if="task.writes !== undefined"><dt>写入</dt><dd>{{ task.writes.join('、') || '只读' }}</dd></template>
         </dl>
         <p v-if="task.current" class="muted">{{ task.current }}</p>
         <progress v-if="task.percent != null" :value="task.percent" max="100" :aria-label="task.title + '的进度'"></progress>
-        <p v-if="task.result" class="task-result">{{ task.result.summary }}</p>
+        <MarkdownReply v-if="task.result" :text="task.result.summary" :session-id="task.sessionId" />
         <p v-if="task.result?.error" class="warning-text break">{{ task.result.error }}</p>
         <ul v-if="task.result?.files.length" class="file-list">
           <li v-for="file in task.result.files" :key="file"><code>{{ file }}</code></li>
@@ -56,9 +56,9 @@
           <summary>工具与进度 <span>{{ task.activity.length }}</span></summary>
           <ol>
             <li v-for="(event, index) in task.activity" :key="index">
-              <time>{{ clock(event.at) }}</time><span :class="{ 'warning-text': event.kind === 'warning' }">
-                {{ event.title }}<small v-if="event.detail">{{ event.detail }}</small>
-              </span>
+              <time>{{ clock(event.at) }}</time><div :class="{ 'warning-text': event.kind === 'warning' }">
+                {{ event.title }}<MarkdownReply v-if="event.detail" class="activity-detail" :text="event.detail" :session-id="task.sessionId" />
+              </div>
             </li>
           </ol>
         </details>
@@ -70,7 +70,8 @@
       <summary>主模型活动 <span>{{ detail.activity.length }}</span></summary>
       <ol>
         <li v-for="(event, index) in detail.activity" :key="index">
-          <time>{{ clock(event.at) }}</time><span>{{ event.title }}<small v-if="event.detail">{{ event.detail }}</small></span>
+          <time>{{ clock(event.at) }}</time><div>{{ event.title }}<MarkdownReply v-if="event.detail"
+            class="activity-detail" :text="event.detail" :session-id="detail.session.id" /></div>
         </li>
       </ol>
     </details>

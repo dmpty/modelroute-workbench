@@ -34,6 +34,7 @@ export class PiAgent implements Agent {
       env: {
         ...process.env,
         PI_DEVIN_ROLE: role,
+        PI_DEVIN_APPROVAL_MODE: request.approvalMode,
         PI_DEVIN_WRITE_SCOPE: JSON.stringify(request.writes ?? null),
         [bridgeUrlEnv]: request.bridge?.url,
         [bridgeTokenEnv]: request.bridge?.token,

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,7 @@ import {
 import type { Model } from '../shared/types.js';
 import { attachmentNote, type Agent, type RunAgent } from './agent.js';
 import { bridgeTokenEnv, bridgeUrlEnv } from './bridge.js';
+import { devinPermissionModes, requestApprovalConfig } from './devin-permissions.js';
 import { closed, launch, stop } from './process.js';
 import { allowsFileWrite, errorText, hasWholeProjectScope, modelId } from './validation.js';
 
@@ -105,25 +107,40 @@ export class DevinAgent implements Agent {
     let receiving = false;
     const files = new Set<string>();
     const writes = new Map<string, string[]>();
+    const permissions = devinPermissionModes[request.approvalMode];
+    const readOnly = role === 'worker' && request.writes?.length === 0;
+    const manual = role !== 'router' && !readOnly && request.approvalMode === 'ask';
     const app = new ClientApp()
       .onRequest('session/request_permission', async ({ params, signal: permissionSignal }) => {
         if (role === 'router') return { outcome: { outcome: 'cancelled' } };
         const { kind, locations, content } = params.toolCall;
         const paths = [...(locations?.map(item => item.path) ?? []),
           ...(content?.flatMap(item => item.type === 'diff' ? [item.path] : []) ?? [])];
-        const mutatesFile = kind === 'edit' || kind === 'delete' || kind === 'move';
-        const restricted = role === 'worker' && (mutatesFile
-          ? (paths.length ? !paths.every(path => allowsFileWrite(cwd, request.writes, path)) : !hasWholeProjectScope(request.writes))
-          : !hasWholeProjectScope(request.writes) && !['read', 'search', 'think'].includes(kind ?? ''));
+        const metaRule = params.toolCall._meta?.['cognition.ai/permissionRule'];
+        const rule = typeof metaRule === 'string' ? metaRule : '';
+        const rulePath = /^Write\((.+)\)$/i.exec(rule)?.[1];
+        const mutatesFile = Boolean(rulePath) || kind === 'edit' || kind === 'delete' || kind === 'move';
+        const readAction = /^Read\(/i.test(rule) || ['read', 'search', 'think'].includes(kind ?? '');
+        let restricted = false;
+        if (role === 'worker') {
+          if (mutatesFile && paths.length) restricted = paths.some(path => !allowsFileWrite(cwd, request.writes, path));
+          else if (rulePath) {
+            // Devin sometimes reports a permission rule for the directory instead of the file.
+            const resolved = /^~[\\/]/.test(rulePath) ? join(homedir(), rulePath.slice(2)) : rulePath;
+            restricted = readOnly || !allowsFileWrite(cwd, undefined, resolved);
+          } else restricted = !readAction && !hasWholeProjectScope(request.writes);
+        }
         if (restricted) {
           hooks.activity('warning', 'Devin 工具已拒绝', '该操作需要声明有效文件路径或独占项目。');
           const reject = params.options.find(option => option.kind === 'reject_once');
           return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
         }
+        const choices = manual ? params.options.filter(option => option.kind === 'allow_once' || option.kind === 'reject_once')
+          : params.options;
         const optionId = await hooks.approve({
-          type: 'choice', title: params.toolCall.title ?? 'Devin 工具权限',
-          detail: params.toolCall.locations?.map(location => location.path).join('\n'),
-          options: params.options.map(option => ({ value: option.optionId, label: option.name })),
+          type: 'choice', title: params.toolCall.title ?? (mutatesFile ? 'Devin 文件写入' : 'Devin 工具权限'),
+          detail: paths.join('\n') || rule,
+          options: choices.map(option => ({ value: option.optionId, label: option.name })),
         }, permissionSignal);
         return { outcome: optionId ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } };
       })
@@ -144,7 +161,10 @@ export class DevinAgent implements Agent {
             update.title ?? 'Devin 工具', update.status ?? 'pending');
         }
       });
-    const { child, connection, stderr } = this.connect(cwd, app, model.modelId, role === 'router');
+    const config = manual ? requestApprovalConfig(this.cwd) : undefined;
+    const { child, connection, stderr } = this.connect(cwd, app, {
+      model: model.modelId, router: role === 'router', permission: permissions.flag, configPath: config?.path,
+    });
     const agent = connection.agent;
     const mcpServers: McpServer[] = request.bridge ? [{
       name: 'pi-devin-router', command: process.execPath, args: [mcp],
@@ -175,6 +195,19 @@ export class DevinAgent implements Agent {
         const created = await agent.request<NewSessionResponse, NewSessionRequest>('session/new', params, deadline(setupSignal));
         sessionId = created.sessionId;
         options = created.configOptions;
+      }
+      if (role !== 'router') {
+        const desired = readOnly ? 'ask' : permissions.session;
+        const mode = selectOption(options, 'mode');
+        if (mode?.type !== 'select' || mode.currentValue !== desired) {
+          const updated = await agent.request('session/set_config_option', {
+            sessionId, configId: mode?.id ?? 'mode', value: desired,
+          }, deadline(setupSignal));
+          const active = selectOption(updated.configOptions, 'mode');
+          if (active?.type !== 'select' || active.currentValue !== desired) {
+            throw new Error('Devin 未启用所选权限模式（' + desired + '）。');
+          }
+        }
       }
       const config = selectOption(options, 'model');
       if (config?.type === 'select' && config.currentValue !== model.modelId) {
@@ -217,14 +250,18 @@ export class DevinAgent implements Agent {
         await agent.request('session/close', { sessionId }, deadline(AbortSignal.timeout(1500))).catch(() => {});
       }
       connection.close();
-      await stop(child);
+      try { await stop(child); } finally { config?.remove(); }
     }
   }
 
-  private connect(cwd: string, app: ClientApp, model?: string, router = false) {
-    const args = ['--permission-mode', 'auto', 'acp', '--process-model', 'in-process'];
-    if (model) args.push('--model', model);
-    if (router) args.push('--agent-type', 'summarizer');
+  private connect(cwd: string, app: ClientApp, options: {
+    model?: string; router?: boolean; permission?: string; configPath?: string;
+  } = {}) {
+    const args = ['--permission-mode', options.permission ?? 'normal'];
+    if (options.configPath) args.push('--config', options.configPath);
+    args.push('acp', '--process-model', 'in-process');
+    if (options.model) args.push('--model', options.model);
+    if (options.router) args.push('--agent-type', 'summarizer');
     const { child, stderr } = launch(devinCommand(), args, {
       cwd, env: { ...process.env, DEVIN_REFUSAL_FALLBACK: undefined },
     });

@@ -47,6 +47,17 @@ Vue、Vite、TypeScript、Tailwind、Fastify、Pi 和 ACP 官方 SDK 为原需�
 | 并发与取消 | 测试覆盖独立任务并行、跨对话的重叠写入互斥、依赖失败后的跳过，以及取消后等待执行进程退出才释放锁。 |
 | 脚本扩展 | Seedream 真实生成并保存 PNG。Seedance 真实任务进入执行状态并成功生成 MP4。首次本地验收在任务仍运行时到达 150 秒测试时限，随后查询同一个远端任务并下载产物。另有自动化测试覆盖 Seedance 提交、轮询、保存和媒体下载时的凭证隔离。 |
 | ACP 和 MCP | 校验官方 Devin CLI Windows 包的 SHA-256，使用 3000.15.14 完成 ACP v1 握手并并行创建两个独立会话。CLI 声明支持 `session/load`。MCP stdio 的工具发现、参数转发和结果返回通过本地协议测试。 |
-| Devin 账号验收 | 本机 CLI 为未登录状态。账号实际模型列表、Devin 调用 MCP 的真实回合、SWE 免费资格、登录后的并发推理及 ChatGPT 订阅计费仍需登录实测。 |
+| Devin 账号验收 | 初次验收时本机 CLI 尚未登录。用户随后登录并完成 Gemini 主对话、SWE 路由和 Seedream 生图流程。ChatGPT 订阅计费及登录后的并发推理仍需单独实测。 |
 
 Windows 上测试还发现两处兼容性问题。项目路径需要先转成长路径再计算相对路径，脚本子进程通过 `exit` 判定结束以避免 IPC 同时断开后等不到 `close`。Pi 1.7 的 Provider 配置用 `$变量名` 表示环境变量；方舟文本实测使用了该原生格式。
+
+## 对话与路由修订
+
+- 对话和任务活动共用 Markdown 渲染。Windows 绝对路径、项目相对路径和本地文件 URL 可引用同一对话里记录的任务文件。已有对话可直接预览。
+- 发送时固定本轮审批选择，主代理及分发的 Worker 继承这一选择。Devin ACP 通过会话配置启用 Smart 或 Bypass。请求批准在临时配置中保留用户的原生规则，并为当前会话附加写入和命令审批规则。选择完整权限时仍适用 Devin 的组织权限约束和工作台的任务调度范围。[Devin CLI 权限](https://docs.devin.ai/cli/reference/permissions)
+- Devin ACP 可能自动放行写入，也可能只给出目录级权限。被路由到 Devin 的写任务在实际执行前取得项目写入锁，防止它与其他 Worker 同时写入。只读任务仍可并行执行。
+- 路由角色和规则共用搜索选择组件。搜索匹配显示名、提供商或模型 ID，使用支持数字的名称排序。
+
+2026-11-28 核验了两项仅构建网页时使用的依赖。Marked 有 37,327 Star，最近提交于 11 月 27 日，用于解析标准 Markdown。DOMPurify 有 17,556 Star，最近提交于 11 月 24 日，用于清理模型回复生成的 HTML。[Marked 仓库](https://github.com/markedjs/marked) · [DOMPurify 仓库](https://github.com/cure53/DOMPurify)
+
+实测已登录的 SWE Worker 恢复同一 ACP 会话后可切换档位。请求批准弹出一次写入审批，帮我批准与完整权限的样本均直接完成写入。浏览器能解码历史会话中的 Seedream 图片，并可在已同步的模型列表里按名称排序、搜索和键盘选择。

@@ -1,10 +1,12 @@
 import { computed, defineComponent, nextTick, ref, watch, type PropType } from 'vue';
-import type { Attachment, Project, SessionDetail } from '../shared/types.js';
+import type { ApprovalMode, Attachment, Project, SessionDetail } from '../shared/types.js';
 import { clock } from './api.js';
+import MarkdownReply from './markdown-reply.js';
 import template from './chat.html?raw';
 
 export default defineComponent({
   template,
+  components: { MarkdownReply },
   props: {
     project: Object as PropType<Project>,
     detail: Object as PropType<SessionDetail>,
@@ -13,8 +15,9 @@ export default defineComponent({
     attachments: { type: Array as PropType<Attachment[]>, required: true },
     uploading: Boolean,
     modelValue: { type: String, required: true },
+    approvalMode: { type: String as PropType<ApprovalMode>, required: true },
   },
-  emits: ['update:modelValue', 'attach', 'remove', 'send', 'cancel', 'project', 'session', 'routing'],
+  emits: ['update:modelValue', 'update:approvalMode', 'attach', 'remove', 'send', 'cancel', 'project', 'session', 'routing'],
   setup(props) {
     const scroll = ref<HTMLElement>();
     const fileInput = ref<HTMLInputElement>();

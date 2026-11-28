@@ -6,16 +6,11 @@
     <div class="setting-card">
       <h2>模型角色</h2>
       <div class="roles-form">
-        <label v-for="field in roles" :key="field.role" class="field">
+        <div v-for="field in roles" :key="field.role" class="field">
           <strong>{{ field.label }}</strong>
           <span>{{ field.description }}</span>
-          <select v-model="form[field.key]" required>
-            <option value="" disabled>选择{{ field.label }}模型</option>
-            <option v-if="form[field.key] && !options(field.role).some(model => model.id === form[field.key])"
-              :value="form[field.key]" disabled>{{ form[field.key] }}（不可用）</option>
-            <option v-for="model in options(field.role)" :key="model.id" :value="model.id">{{ label(model) }}</option>
-          </select>
-        </label>
+          <ModelPicker v-model="form[field.key]" :label="field.label + '模型'" :options="options(field.role)" />
+        </div>
       </div>
     </div>
     <div class="setting-card">
@@ -27,19 +22,13 @@
       <div v-for="(rule, index) in form.rules" :key="index" class="rule-row">
         <textarea v-model="rule.description" :aria-label="'规则 ' + (index + 1)" rows="2" maxlength="3000"
           required placeholder="例如，界面和交互设计"></textarea>
-        <select v-model="rule.modelId" :aria-label="'规则 ' + (index + 1) + ' 的执行模型'" required>
-          <option value="" disabled>执行模型</option>
-          <option v-if="rule.modelId && !options('worker').some(model => model.id === rule.modelId)" :value="rule.modelId" disabled>
-            {{ rule.modelId }}（不可用）
-          </option>
-          <option v-for="model in options('worker')" :key="model.id" :value="model.id">{{ label(model) }}</option>
-        </select>
+        <ModelPicker v-model="rule.modelId" :label="'规则 ' + (index + 1) + ' 的执行模型'" :options="options('worker')" />
         <button class="btn quiet" type="button" :aria-label="'移除规则 ' + (index + 1)" @click="form.rules.splice(index, 1)">×</button>
       </div>
     </div>
     <div class="sheet-actions">
       <span v-if="saved" class="success-text" role="status">已保存</span>
-      <button class="btn primary" :disabled="saving || !options('master').length || !options('router').length || !options('worker').length">
+      <button class="btn primary" :disabled="saving || !canSave">
         {{ saving ? '保存中…' : '保存路由配置' }}
       </button>
     </div>

@@ -37,6 +37,16 @@ npx --yes --package=node@24 -c "node dist/server/main.js"
 4. 添加一个本地项目目录并新建对话。右侧显示分配结果、工具活动、审批、修改的文件和生成的素材。窄屏可通过 **显示任务** 打开任务面板。
 5. 执行期间可以取消单个任务或停止当前对话。取消会停止后续依赖和等待中的操作。已落盘的文件可能保留，页面会展示已观测到的变更。
 
+路由页的模型选择可以按名称、提供商或模型 ID 搜索，选项按模型名称排序。主对话回复和任务结果支持 Markdown，任务产出的图片可在回复里预览。
+
+在发送框为本轮选择权限。对话会记住上一次发送用的档位。Master 分发出去的 Worker 会继承该档位。
+
+| 档位 | 行为 |
+| --- | --- |
+| 请求批准 | Pi 和 Devin 的文件写入与命令可在工作台审批。 |
+| 帮我批准 | Devin 使用 Smart。Pi 会自动批准明确范围内的编辑，命令仍可在工作台审批。 |
+| 完整权限 | Devin 会话自动切到 Bypass，Pi 的工具无需工作台逐条批准。Devin 仍执行组织权限规则。 |
+
 Pi 通过原生配置管理提供商及凭证。可以用 Pi 的命令行安装自己信任的 Pi 软件包，Pi Worker 会按原生规则加载已配置的扩展。工作台自带 Master 分发和 Worker 审批扩展。Devin Worker 通过 ACP 使用 Devin 自己的工具、Skill、MCP 和权限机制。[Pi 配置与扩展文档](https://docs.pi.dev/latest/packages) · [Devin 权限文档](https://docs.devin.ai/cli/reference/permissions)
 
 ## Node.js 脚本扩展
@@ -68,6 +78,7 @@ Pi 通过原生配置管理提供商及凭证。可以用 Pi 的命令行安装�
 | 字段 | 含义 |
 | --- | --- |
 | `taskId`、`modelId`、`remoteModel` | 任务 ID、声明中的模型 ID、远端模型或接入点 ID。 |
+| `approvalMode` | 本轮的权限档位，可取 `ask`、`assist` 或 `full`。 |
 | `prompt`、`projectDir` | 完整任务文本和项目的绝对目录。 |
 | `attachments` | Master 明确分配的附件，包含 `id`、`name`、`mimeType`、`size` 和本地临时数据路径 `path`。 |
 | `parameters` | 扩展默认参数、任务参数及 `dependencyResults`。 |

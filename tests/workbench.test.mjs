@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { createServer } from '../dist/server/http.js';
 
@@ -78,12 +79,24 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
           return sendCompletion(reply, { content: context.includes('workbench first turn') && context.includes('two tasks returned')
             ? 'native context restored' : 'native context missing' });
         }
+        if (prompt.includes('workbench full permission')) {
+          return call(reply, 'dispatch_tasks', { tasks: [
+            { key: 'full', prompt: 'Write with full permission', writes: ['full.txt'] },
+          ] });
+        }
+        if (prompt.includes('full file written')) return sendCompletion(reply, { content: 'full permission task returned' });
         return sendCompletion(reply, { content: prompt.includes('fixture asset saved') && prompt.includes('worker file written')
           ? 'two tasks returned' : 'worker result missing' });
       }
       if (prompt.includes('Write alpha') && tools.includes('write')) {
         writes++;
         return call(reply, 'write', { path: 'alpha.txt', content: 'worker result\n' });
+      }
+      if (prompt.includes('Write with full permission') && tools.includes('write')) {
+        return call(reply, 'write', { path: 'full.txt', content: 'full worker result\n' });
+      }
+      if (JSON.stringify(data.messages).includes('Write with full permission')) {
+        return sendCompletion(reply, { content: 'full file written' });
       }
       return sendCompletion(reply, { content: 'worker file written' });
     } catch (error) {
@@ -115,7 +128,9 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
       const local = join(ctx.projectDir, path);
       await mkdir(dirname(local), { recursive: true });
       await writeFile(local, 'fixture asset');
-      return { status: 'succeeded', summary: 'fixture asset saved', artifacts: [{path}] };
+      const image = path.replace('asset.txt', 'sample image.png');
+      await writeFile(join(ctx.projectDir, image), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ', 'base64'));
+      return { status: 'succeeded', summary: 'fixture asset saved', artifacts: [{path}, {path: image}] };
     }
   `);
 
@@ -184,6 +199,18 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   assert.equal(await readFile(join(projectPath, 'alpha.txt'), 'utf8'), 'worker result\n');
   const asset = await fetch(origin + '/api/tasks/' + done.tasks[1].id + '/artifacts/0');
   assert.equal(await asset.text(), 'fixture asset');
+  const image = done.tasks[1].result.artifacts.find(item => item.kind === 'image');
+  const preview = (path, session = url) => fetch(origin + '/api' + session + '/files?' + new URLSearchParams({ path, preview: '1' }));
+  for (const path of [image.path, join(projectPath, image.path), pathToFileURL(join(projectPath, image.path)).href]) {
+    const response = await preview(path);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    await response.body.cancel();
+  }
+  await writeFile(join(projectPath, 'unreported.png'), 'not a task attachment');
+  assert.equal((await preview('unreported.png')).status, 404);
+  const other = await api('/sessions', 'POST', { projectId: project.id });
+  assert.equal((await preview(image.path, '/sessions/' + other.id)).status, 404);
   assert.ok(announcements.some(event => event.type === 'changed' && event.sessionId === session.id));
   assert.equal(routerCalls, 2);
   assert.equal(writes, 1);
@@ -199,4 +226,19 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   }, 'restored Master');
   assert.equal(restored.messages.at(-1).text, 'native context restored');
   assert.ok(masterCalls >= 3);
+  const invalidMode = await fetch(origin + '/api' + url + '/messages', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'invalid mode', approvalMode: 'administrator' }),
+  });
+  assert.equal(invalidMode.status, 400);
+  await invalidMode.body.cancel();
+  await api(url + '/messages', 'POST', { text: 'workbench full permission', approvalMode: 'full' });
+  const full = await until(async () => {
+    const detail = await api(url);
+    assert.deepEqual(detail.approvals, [], 'full permission should reach the Pi Worker');
+    return detail.session.status === 'idle' ? detail : undefined;
+  }, 'full permission Worker');
+  assert.equal(full.session.approvalMode, 'full');
+  assert.equal(full.messages.at(-1).text, 'full permission task returned');
+  assert.equal(await readFile(join(projectPath, 'full.txt'), 'utf8'), 'full worker result\n');
 });

@@ -1,5 +1,5 @@
-import { computed, createApp, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue';
-import type { Attachment, Model, ModelSettings, Project, Routing, Session, SessionDetail } from '../shared/types.js';
+import { computed, createApp, defineComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import type { ApprovalMode, Attachment, Model, ModelSettings, Project, Routing, Session, SessionDetail } from '../shared/types.js';
 import { attachmentLimit, totalAttachmentLimit } from '../shared/types.js';
 import { providerNames, request, submit } from './api.js';
 import Chat from './chat.js';
@@ -52,6 +52,11 @@ createApp(defineComponent({
     const project = computed(() => state.value.projects.find(item => item.id === projectId.value));
     const sessions = computed(() => state.value.sessions.filter(item => item.projectId === projectId.value));
     const active = computed(() => detail.value?.session.id === sessionId.value ? detail.value : undefined);
+    const approvalDrafts = reactive<Record<string, ApprovalMode>>({});
+    const approvalMode = computed({
+      get: () => approvalDrafts[sessionId.value] ?? active.value?.session.approvalMode ?? 'ask',
+      set: mode => { if (sessionId.value) approvalDrafts[sessionId.value] = mode; },
+    });
     const selected = (id: string) => models.value.find(model => model.id === id);
     const ready = computed(() => [
       state.value.routing.masterId, state.value.routing.routerId, state.value.routing.defaultWorkerId,
@@ -193,7 +198,9 @@ createApp(defineComponent({
       sending.value = true;
       error.value = '';
       try {
-        await submit('/sessions/' + id + '/messages', 'POST', { text: text.value, attachmentIds: attachments.value.map(item => item.id) });
+        await submit('/sessions/' + id + '/messages', 'POST', {
+          text: text.value, attachmentIds: attachments.value.map(item => item.id), approvalMode: approvalMode.value,
+        });
         if (id === sessionId.value) { text.value = ''; attachments.value = []; }
         await refresh();
       } catch (reason) { notice(reason); }
@@ -206,7 +213,7 @@ createApp(defineComponent({
 
     return {
       state, catalog, active, tab, tabs, project, sessions, routes, ready, error, connection, mobileTasks,
-      projectId, sessionId, selected, modelLabel, attachments, text, sending, uploading,
+      projectId, sessionId, selected, modelLabel, attachments, text, sending, uploading, approvalMode,
       dialog, directory, projectName, folderList, browse, leaf, notice, refresh, showProject, addProject,
       openProject, openSession, addSession, upload, send, command,
     };

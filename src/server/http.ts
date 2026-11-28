@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply } from 'fastify';
 import { WebSocket, WebSocketServer } from 'ws';
 import { attachmentLimit } from '../shared/types.js';
 import { Workbench } from './workbench.js';
@@ -22,6 +22,16 @@ function allowedHost(host: string | undefined, port?: number) {
   return port
     ? host === '127.0.0.1:' + port || host === 'localhost:' + port
     : /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host);
+}
+
+function serveResultFile(reply: FastifyReply, file: { path: string; name: string }, preview?: string) {
+  const type = media[extname(file.path).toLowerCase()];
+  const inline = preview === '1' && (type?.startsWith('image/') || type?.startsWith('video/'));
+  const filename = encodeURIComponent(file.name.toWellFormed()).replace(/['()*]/g, item => '%' + item.charCodeAt(0).toString(16));
+  reply.header('content-disposition', (inline ? 'inline' : 'attachment') + "; filename*=UTF-8''" + filename)
+    .header('content-security-policy', "default-src 'none'; sandbox")
+    .type(inline ? type : 'application/octet-stream');
+  return reply.send(createReadStream(file.path));
 }
 
 async function directories(input?: string) {
@@ -119,18 +129,18 @@ export async function createServer(dataDir: string) {
     workbench.cancelTask(request.params.id);
     return reply.code(204).send();
   });
+  app.get<{ Params: { id: string }; Querystring: { path: string; preview?: string } }>(
+    '/api/sessions/:id/files', (request, reply) => {
+      const { path, preview } = request.query;
+      return serveResultFile(reply, workbench.resultFile(request.params.id, string(path, '任务文件路径', 4096)), preview);
+    },
+  );
   app.get<{ Params: { id: string; index: string }; Querystring: { preview?: string } }>(
     '/api/tasks/:id/artifacts/:index', (request, reply) => {
       const { id, index } = request.params;
       if (!/^\d+$/.test(index)) throw new InputError('素材序号无效。');
       const artifact = workbench.artifact(id, Number(index));
-      const type = media[extname(artifact.path).toLowerCase()];
-      const inline = request.query.preview === '1' && (type?.startsWith('image/') || type?.startsWith('video/'));
-      const filename = encodeURIComponent(artifact.name.toWellFormed()).replace(/['()*]/g, item => '%' + item.charCodeAt(0).toString(16));
-      reply.header('content-disposition', (inline ? 'inline' : 'attachment') + "; filename*=UTF-8''" + filename)
-        .header('content-security-policy', "default-src 'none'; sandbox")
-        .type(inline ? type : 'application/octet-stream');
-      return reply.send(createReadStream(artifact.path));
+      return serveResultFile(reply, artifact, request.query.preview);
     },
   );
 
@@ -179,7 +189,7 @@ export async function createServer(dataDir: string) {
     const index = join(webDir, 'index.html');
     if (!existsSync(index)) throw new InputError('请先构建网页资源（npm run build）。', 503);
     reply.header('content-security-policy', "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
-      + "img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; "
+      + "img-src 'self' https: data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; object-src 'none'; "
       + "base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
     return reply.type(media['.html']).send(createReadStream(index));
   });

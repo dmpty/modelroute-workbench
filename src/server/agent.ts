@@ -1,4 +1,4 @@
-import type { Activity, Approval, Model, Role } from '../shared/types.js';
+import type { Activity, Approval, ApprovalMode, Model, Role } from '../shared/types.js';
 import type { StoredAttachment } from './store.js';
 
 export interface AgentHooks {
@@ -15,6 +15,7 @@ export interface Bridge {
 
 export interface RunAgent {
   role: Role;
+  approvalMode: ApprovalMode;
   model: Model;
   cwd: string;
   id: string;

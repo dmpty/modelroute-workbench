@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   busyTaskStates, type Activity, type Attachment, type Message, type Model,
-  type Project, type Session, type Task,
+  type ApprovalMode, type Project, type Session, type Task,
 } from '../shared/types.js';
 import { InputError } from './validation.js';
 
@@ -124,12 +124,12 @@ export class Store {
     this.db.prepare('UPDATE sessions SET handle = ? WHERE id = ?').run(handle, id);
   }
 
-  beginTurn(session: Session, message: Message, reply: Message) {
+  beginTurn(session: Session, message: Message, reply: Message, approvalMode: ApprovalMode) {
     this.transaction(() => {
       const current = this.session(session.id);
       if (!current || current.status === 'running') throw new InputError('对话正在执行。', 409);
       this.saveSession({
-        ...current, status: 'running', updatedAt: message.createdAt,
+        ...current, status: 'running', approvalMode, updatedAt: message.createdAt,
         title: current.title === '新对话' ? (message.text.slice(0, 48) || '附件对话') : current.title,
       });
       this.saveMessage(session.id, message);

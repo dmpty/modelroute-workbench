@@ -1,0 +1,22 @@
+<div class="model-picker">
+  <div class="model-picker-input">
+    <input type="text" role="combobox" autocomplete="off" spellcheck="false"
+      :aria-label="label" aria-autocomplete="list" :aria-expanded="opened"
+      :aria-controls="opened ? listId : undefined"
+      :aria-activedescendant="opened && cursor >= 0 && choices[cursor] ? listId + '-' + cursor : undefined"
+      :value="opened ? query : display" :disabled="!options.length"
+      :placeholder="opened ? '搜索名称、提供商或模型 ID' : '选择模型'"
+      @focus="open" @click="open" @blur="close" @input="search($event.target.value)" @keydown="keydown">
+  </div>
+  <div v-if="opened" class="model-menu">
+    <ul :id="listId" ref="menu" role="listbox" :aria-label="label">
+      <li v-for="(model, index) in choices" :key="model.id" :id="listId + '-' + index"
+        role="option" :aria-selected="modelValue === model.id" :class="{ highlighted: cursor === index }"
+        @mousedown.prevent @click="choose(model)">
+        <strong>{{ model.label }}</strong>
+        <small>{{ providerNames[model.kind] }} · {{ model.provider }} · {{ model.modelId }}</small>
+      </li>
+    </ul>
+    <p v-if="!choices.length" role="status">没有匹配的模型</p>
+  </div>
+</div>

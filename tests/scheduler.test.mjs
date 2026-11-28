@@ -42,7 +42,7 @@ test('starts unrelated workers together and serializes overlapping writes across
     return result(input.key);
   };
   const submit = (sessionId, tasks) => scheduler.submit({
-    sessionId, tasks: parseBatch({ tasks }, root), run,
+    sessionId, projectDir: root, tasks: parseBatch({ tasks }, root), run,
     onChange() {},
   });
   const first = submit('master1', [
@@ -69,7 +69,7 @@ test('cancelled work keeps its lock until it exits and skips dependent work', as
   let runningTask;
   const started = [];
   const completion = scheduler.submit({
-    sessionId: 's',
+    sessionId: 's', projectDir: root,
     tasks: parseBatch({ tasks: [
       spec('a'), spec('b', { writes: ['file'] }),
       spec('c', { writes: [], dependsOn: ['a'] }),
@@ -91,4 +91,37 @@ test('cancelled work keeps its lock until it exits and skips dependent work', as
   stop.release();
   assert.deepEqual((await completion).map(task => task.state), ['cancelled', 'succeeded', 'skipped']);
   assert.deepEqual(started, ['a', 'b']);
+});
+
+test('workers can widen a lock after routing without overlapping or deadlocking', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pi-devin-test-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const scheduler = new TaskScheduler(3);
+  const allRouting = gate();
+  const firstWrite = gate();
+  const finishFirst = gate();
+  const entered = [];
+  let routed = 0;
+  const completed = scheduler.submit({
+    sessionId: 'session', projectDir: root,
+    tasks: parseBatch({ tasks: [spec('a', { writes: ['a'] }), spec('b', { writes: ['b'] })] }, root),
+    onChange() {},
+    async run(_task, input, _signal, _update, lockProject) {
+      if (++routed === 2) allRouting.release();
+      await allRouting.promise;
+      await lockProject();
+      entered.push(input.key);
+      if (entered.length === 1) {
+        firstWrite.release();
+        await finishFirst.promise;
+      }
+      return result(input.key);
+    },
+  });
+  const first = await Promise.race([firstWrite.promise.then(() => true), completed.then(() => false)]);
+  assert.equal(first, true, 'a Worker should obtain the wider scope after routing');
+  assert.equal(entered.length, 1);
+  finishFirst.release();
+  assert.deepEqual((await completed).map(task => task.state), ['succeeded', 'succeeded']);
+  assert.equal(entered.length, 2);
 });

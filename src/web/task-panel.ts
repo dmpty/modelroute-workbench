@@ -1,6 +1,7 @@
 import { computed, defineComponent, reactive, type PropType } from 'vue';
 import { busyTaskStates, type SessionDetail, type TaskState } from '../shared/types.js';
 import { clock, providerNames } from './api.js';
+import MarkdownReply from './markdown-reply.js';
 import template from './task-panel.html?raw';
 
 const labels: Record<TaskState, string> = {
@@ -10,6 +11,7 @@ const labels: Record<TaskState, string> = {
 
 export default defineComponent({
   template,
+  components: { MarkdownReply },
   props: { detail: Object as PropType<SessionDetail> },
   emits: ['cancel', 'approve'],
   setup(props) {

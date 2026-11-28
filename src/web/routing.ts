@@ -1,10 +1,12 @@
 import { computed, defineComponent, reactive, ref, watch, type PropType } from 'vue';
 import type { Model, Role, Routing } from '../shared/types.js';
-import { providerNames, submit } from './api.js';
+import { submit } from './api.js';
+import ModelPicker from './model-picker.js';
 import template from './routing.html?raw';
 
 export default defineComponent({
   template,
+  components: { ModelPicker },
   props: {
     value: { type: Object as PropType<Routing>, required: true },
     models: { type: Array as PropType<Model[]>, required: true },
@@ -24,7 +26,11 @@ export default defineComponent({
     ] as const;
     const available = computed(() => props.models.filter(model => model.available));
     const options = (role: Role) => available.value.filter(model => model.roles.includes(role));
-    const label = (model: Model) => providerNames[model.kind] + ' / ' + model.provider + ' · ' + model.label;
+    const canSave = computed(() => {
+      const hasOption = (role: Role, id: string) => options(role).some(model => model.id === id);
+      return roles.every(field => hasOption(field.role, form[field.key]))
+        && form.rules.every(rule => hasOption('worker', rule.modelId));
+    });
     async function save() {
       saving.value = true;
       try {
@@ -34,6 +40,6 @@ export default defineComponent({
       } catch (error) { emit('error', String((error as Error).message)); }
       finally { saving.value = false; }
     }
-    return { form, roles, available, options, label, save, saved, saving };
+    return { form, roles, options, canSave, save, saved, saving };
   },
 });

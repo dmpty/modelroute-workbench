@@ -54,7 +54,7 @@
         </div>
       </div>
       <Chat v-if="tab === 'chat'" :project="project" :detail="active" :ready="ready" :sending="sending"
-        :attachments="attachments" :uploading="uploading" v-model="text"
+        :attachments="attachments" :uploading="uploading" v-model="text" v-model:approval-mode="approvalMode"
         @attach="upload" @remove="attachments = attachments.filter(item => item.id !== $event)" @send="send"
         @cancel="command('/sessions/' + sessionId + '/cancel')" @project="showProject" @session="addSession" @routing="tab = 'routing'" />
       <div v-show="tab === 'models'" class="settings-scroll">

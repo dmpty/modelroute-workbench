@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import type { Task, TaskResult } from '../shared/types.js';
 import type { TaskInput } from './task-tool.js';
 import { errorText, inside } from './validation.js';
@@ -7,9 +8,10 @@ type UpdateTask = (patch: Partial<Pick<Task, 'state' | 'model' | 'current' | 'pe
 
 interface Batch {
   sessionId: string;
+  projectDir: string;
   tasks: TaskInput[];
   signal?: AbortSignal;
-  run(task: Task, input: TaskInput, signal: AbortSignal, update: UpdateTask): Promise<TaskResult>;
+  run(task: Task, input: TaskInput, signal: AbortSignal, update: UpdateTask, lockProject: () => Promise<void>): Promise<TaskResult>;
   onChange(task: Task): void;
 }
 
@@ -17,6 +19,9 @@ interface Job {
   task: Task;
   input: TaskInput;
   dependencies: Job[];
+  lockPaths: string[];
+  projectDir: string;
+  projectLock?: () => void;
   signal: AbortController;
   notify: Batch['onChange'];
   run: Batch['run'];
@@ -27,9 +32,8 @@ function terminal(status: TaskResult['status'], summary: string, error?: string)
   return { status, summary, files: [], artifacts: [], error };
 }
 
-function overlaps(a: Job, b: Job): boolean {
-  return Boolean(a.input.resumeKey && a.input.resumeKey === b.input.resumeKey)
-    || a.input.lockPaths.some(path => b.input.lockPaths.some(other => inside(path, other) || inside(other, path)));
+function overlaps(paths: string[], otherPaths: string[]) {
+  return paths.some(path => otherPaths.some(other => inside(path, other) || inside(other, path)));
 }
 
 export class TaskScheduler {
@@ -40,6 +44,7 @@ export class TaskScheduler {
 
   async submit(batch: Batch): Promise<Task[]> {
     const batchId = randomUUID();
+    const projectDir = realpathSync.native(batch.projectDir);
     const jobs = new Map<string, Job>();
     const completed = batch.tasks.map(input => new Promise<Task>(resolve => {
       const now = new Date().toISOString();
@@ -49,7 +54,8 @@ export class TaskScheduler {
         activity: [], createdAt: now, updatedAt: now,
       };
       jobs.set(input.key, {
-        task, input, dependencies: [], signal: new AbortController(), notify: batch.onChange, run: batch.run, resolve,
+        task, input, dependencies: [], lockPaths: input.lockPaths, projectDir,
+        signal: new AbortController(), notify: batch.onChange, run: batch.run, resolve,
       });
     }));
     const cancel = () => {
@@ -98,6 +104,16 @@ export class TaskScheduler {
   }
 
   private pump() {
+    for (const job of this.active) {
+      const resume = job.projectLock;
+      if (!resume) continue;
+      const cancelled = job.signal.signal.aborted;
+      if (!cancelled && [...this.active].some(other => other !== job && overlaps([job.projectDir], other.lockPaths))) continue;
+      if (!cancelled) job.lockPaths = [job.projectDir];
+      job.projectLock = undefined;
+      resume();
+    }
+
     let skipped = false;
     do {
       skipped = false;
@@ -113,7 +129,7 @@ export class TaskScheduler {
         }
         if (this.active.size >= this.concurrency
           || job.dependencies.some(dependency => dependency.task.state !== 'succeeded')
-          || [...this.active].some(other => overlaps(job, other))) continue;
+          || [...this.active].some(other => this.conflicts(job, other))) continue;
         this.active.add(job);
         this.publish(job, { state: 'routing', current: '选择执行模型' });
         void this.execute(job);
@@ -121,12 +137,27 @@ export class TaskScheduler {
     } while (skipped);
   }
 
+  private conflicts(job: Job, active: Job) {
+    if (job.input.resumeKey && job.input.resumeKey === active.input.resumeKey) return true;
+    return overlaps(job.lockPaths, active.projectLock ? [active.projectDir] : active.lockPaths);
+  }
+
+  private lockProject(job: Job): Promise<void> {
+    if (job.signal.signal.aborted || job.lockPaths.some(path => inside(path, job.projectDir))) return Promise.resolve();
+    return new Promise(resolve => {
+      // Drop narrower claims while waiting so another routed Worker can widen its claim and finish.
+      job.lockPaths = [];
+      job.projectLock = resolve;
+      this.pump();
+    });
+  }
+
   private async execute(job: Job) {
     let result: TaskResult;
     try {
       result = await job.run(job.task, job.input, job.signal.signal, patch => {
         if (!job.signal.signal.aborted) this.publish(job, patch);
-      });
+      }, () => this.lockProject(job));
     } catch (error) {
       result = terminal('failed', '执行失败。', errorText(error));
     }

@@ -25,12 +25,15 @@
           <span v-for="file in message.attachments" :key="file.id" class="attachment-chip">{{ file.name }}</span>
         </div>
         <div class="message-body">
-          <template v-for="(part, index) in parts(message.text)" :key="index">
-            <figure v-if="part.code" class="code-block">
-              <figcaption v-if="part.language">{{ part.language }}</figcaption>
-              <pre><code>{{ part.text }}</code></pre>
-            </figure>
-            <div v-else class="message-text">{{ part.text }}</div>
+          <MarkdownReply v-if="message.role === 'assistant' && message.text" :text="message.text" :session-id="detail.session.id" />
+          <template v-else>
+            <template v-for="(part, index) in parts(message.text)" :key="index">
+              <figure v-if="part.code" class="code-block">
+                <figcaption v-if="part.language">{{ part.language }}</figcaption>
+                <pre><code>{{ part.text }}</code></pre>
+              </figure>
+              <div v-else class="message-text">{{ part.text }}</div>
+            </template>
           </template>
           <span v-if="!message.text && message.status === 'streaming'" class="typing" aria-label="正在等待模型响应"><i></i><i></i><i></i></span>
         </div>
@@ -56,6 +59,12 @@
           </button>
           <input ref="fileInput" type="file" multiple hidden
             @change="$emit('attach', $event.target.files); $event.target.value = ''">
+          <select class="composer-permission" aria-label="发送权限" :value="approvalMode" :disabled="!detail || busy || sending"
+            @change="$emit('update:approvalMode', $event.target.value)">
+            <option value="ask">请求批准</option>
+            <option value="assist">帮我批准</option>
+            <option value="full">完整权限</option>
+          </select>
           <kbd>Ctrl ↵</kbd>
         </div>
         <button v-if="busy" type="button" class="btn stop" @click="$emit('cancel')"><span aria-hidden="true">■</span> 停止执行</button>

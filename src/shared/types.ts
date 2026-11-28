@@ -1,5 +1,6 @@
 export type ModelKind = 'pi' | 'devin' | 'script';
 export type Role = 'master' | 'router' | 'worker';
+export type ApprovalMode = 'ask' | 'assist' | 'full';
 
 export interface Model {
   id: string;
@@ -33,6 +34,7 @@ export interface Session {
   master: Model;
   title: string;
   status: 'idle' | 'running';
+  approvalMode?: ApprovalMode;
   updatedAt: string;
 }
 
