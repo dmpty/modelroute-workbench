@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/dmpty/modelroute-workbench/refs/heads/main/logo.png" alt="Logo"></p>
+
 # ModelRoute Workbench
 
 ModelRoute Workbench 是一个本地多模型路由工作台。你可以在同一个对话中把代码、文件和素材任务交给适合的模型，并在浏览器里查看进度和结果。
