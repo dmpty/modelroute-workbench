@@ -5,6 +5,8 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+export const loadProjectInstructions = false;
+
 const apiRoot = 'https://ark.cn-beijing.volces.com/api/v3';
 const videoPath = '/contents/generations/tasks';
 const outputLimit = 256 * 1024 * 1024;

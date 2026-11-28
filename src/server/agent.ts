@@ -3,6 +3,7 @@ import type { StoredAttachment } from './store.js';
 
 export interface AgentHooks {
   text(delta: string): void;
+  thinking?(delta: string): void;
   activity(kind: Activity['kind'], title: string, detail?: string): void;
   handle(id: string): void;
   approve(details: Omit<Approval, 'id'>, signal?: AbortSignal): Promise<string | undefined>;
@@ -17,6 +18,7 @@ export interface RunAgent {
   role: Role;
   approvalMode: ApprovalMode;
   model: Model;
+  thinkingLevel?: string;
   cwd: string;
   id: string;
   handle?: string;

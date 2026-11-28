@@ -1,22 +1,45 @@
-<div class="model-picker">
-  <div class="model-picker-input">
-    <input type="text" role="combobox" autocomplete="off" spellcheck="false"
-      :aria-label="label" aria-autocomplete="list" :aria-expanded="opened"
-      :aria-controls="opened ? listId : undefined"
-      :aria-activedescendant="opened && cursor >= 0 && choices[cursor] ? listId + '-' + cursor : undefined"
-      :value="opened ? query : display" :disabled="!options.length"
-      :placeholder="opened ? '搜索名称、提供商或模型 ID' : '选择模型'"
-      @focus="open" @click="open" @blur="close" @input="search($event.target.value)" @keydown="keydown">
+<div class="model-selection">
+  <div class="model-picker" :class="{ open: opened }">
+    <div class="model-picker-input">
+      <Icon v-if="opened" name="search" :size="14" class="picker-search" />
+      <span v-else-if="selected" class="kind-badge" :class="selected.kind" aria-hidden="true">{{ providerNames[selected.kind] }}</span>
+      <input type="text" role="combobox" autocomplete="off" spellcheck="false"
+        :aria-label="label" aria-autocomplete="list" :aria-expanded="opened"
+        :aria-controls="opened ? listId : undefined"
+        :aria-activedescendant="opened && cursor >= 0 && choices[cursor] ? listId + '-' + cursor : undefined"
+        :value="opened ? query : display" :disabled="!options.length"
+        :class="{ 'has-badge': selected && !opened, 'has-search': opened }"
+        :placeholder="opened ? '搜索名称、提供商或模型 ID' : options.length ? '选择模型' : '没有可用模型'"
+        @focus="open" @click="open" @blur="close" @input="search($event.target.value)" @keydown="keydown">
+      <Icon name="chevron-down" :size="14" class="picker-chevron" />
+    </div>
+    <Transition name="pop">
+      <div v-if="opened" class="model-menu">
+        <ul :id="listId" ref="menu" role="listbox" :aria-label="label">
+          <li v-for="(model, index) in choices" :key="model.id" :id="listId + '-' + index"
+            role="option" :aria-selected="modelValue === model.id" :class="{ highlighted: cursor === index }"
+            @mousedown.prevent @click="choose(model)">
+            <span class="kind-badge" :class="model.kind">{{ providerNames[model.kind] }}</span>
+            <span class="option-text"><strong>{{ model.label }}</strong><small>{{ model.provider }} · {{ model.modelId }}</small></span>
+            <Icon v-if="modelValue === model.id" name="check" :size="15" class="option-check" />
+          </li>
+        </ul>
+        <p v-if="!choices.length" role="status">没有匹配的模型</p>
+      </div>
+    </Transition>
   </div>
-  <div v-if="opened" class="model-menu">
-    <ul :id="listId" ref="menu" role="listbox" :aria-label="label">
-      <li v-for="(model, index) in choices" :key="model.id" :id="listId + '-' + index"
-        role="option" :aria-selected="modelValue === model.id" :class="{ highlighted: cursor === index }"
-        @mousedown.prevent @click="choose(model)">
-        <strong>{{ model.label }}</strong>
-        <small>{{ providerNames[model.kind] }} · {{ model.provider }} · {{ model.modelId }}</small>
-      </li>
-    </ul>
-    <p v-if="!choices.length" role="status">没有匹配的模型</p>
-  </div>
+  <label v-if="levels.length || thinkingLevel" class="thinking-field">
+    <span><Icon name="spark" :size="13" />思考强度</span>
+    <select :value="thinkingLevel ?? ''" :aria-label="label + '的思考强度'"
+      :disabled="!selected?.available || selected?.enabled === false"
+      @change="$emit('update:thinkingLevel', $event.target.value || undefined)">
+      <option value="">沿用原生设置</option>
+      <option v-if="thinkingLevel && !levels.includes(thinkingLevel)" :value="thinkingLevel">
+        {{ thinkingLabels[thinkingLevel] ?? thinkingLevel }}（原设置）
+      </option>
+      <option v-for="level in levels" :key="level" :value="level">{{ thinkingLabels[level] ?? level }}</option>
+    </select>
+  </label>
+  <span v-if="levelStatus === 'loading'" class="level-status" role="status"><Icon name="loader" :size="13" class="spin" />读取思考强度…</span>
+  <button v-else-if="levelStatus === 'error'" type="button" class="btn quiet sm" @click="retry++"><Icon name="refresh" /> 重试读取思考强度</button>
 </div>

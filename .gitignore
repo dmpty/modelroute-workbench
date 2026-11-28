@@ -1,7 +1,18 @@
 node_modules/
 dist/
+coverage/
+npm-debug.log*
 .env
 .env.*
+!.env.example
 .local/
 *.tgz
+.pi-devin/
+.pi-devin-data/
 .pi-devin-artifacts/
+
+# Local development notes
+/AGENTS.md
+/docs/implementation-decisions.md
+/docs/superpowers/
+/pi-devin-router-requirements-v2.md

@@ -2,6 +2,13 @@ export type ModelKind = 'pi' | 'devin' | 'script';
 export type Role = 'master' | 'router' | 'worker';
 export type ApprovalMode = 'ask' | 'assist' | 'full';
 
+export interface FusionOption {
+  leadId: string;
+  leadLabel: string;
+  sidekickId: string;
+  sidekickLabel: string;
+}
+
 export interface Model {
   id: string;
   kind: ModelKind;
@@ -10,15 +17,22 @@ export interface Model {
   label: string;
   roles: Role[];
   available: boolean;
+  enabled?: boolean;
+  thinkingLevels?: string[];
+  fusion?: FusionOption;
+  fusionConfigured?: boolean;
   image?: boolean;
   toolCalling?: boolean;
 }
 
 export interface Routing {
   masterId: string;
+  masterThinkingLevel?: string;
   routerId: string;
+  routerThinkingLevel?: string;
   defaultWorkerId: string;
-  rules: { description: string; modelId: string }[];
+  defaultWorkerThinkingLevel?: string;
+  rules: { description: string; modelId: string; thinkingLevel?: string }[];
 }
 
 export interface Project {
@@ -32,10 +46,17 @@ export interface Session {
   id: string;
   projectId: string;
   master: Model;
+  thinkingLevel?: string;
   title: string;
   status: 'idle' | 'running';
   approvalMode?: ApprovalMode;
   updatedAt: string;
+}
+
+export interface TrashProject {
+  project: Project;
+  trashed: boolean;
+  sessions: Session[];
 }
 
 export interface Attachment {
@@ -52,6 +73,7 @@ export interface Message {
   attachments: Attachment[];
   status: 'streaming' | 'done' | 'failed' | 'cancelled';
   createdAt: string;
+  process?: { thinking?: string; activity: Activity[] };
 }
 
 export type TaskState = 'waiting' | 'routing' | 'running' | 'cancelling'
@@ -89,6 +111,7 @@ export interface Task {
   writes?: string[];
   state: TaskState;
   model?: Model;
+  thinkingLevel?: string;
   current?: string;
   percent?: number;
   activity: Activity[];

@@ -17,8 +17,9 @@ import { allowsFileWrite, errorText, hasWholeProjectScope, modelId } from './val
 
 const mcp = fileURLToPath(new URL('./mcp.js', import.meta.url));
 const deadline = (signal: AbortSignal) => ({ cancellationSignal: signal, stopWaitingOnCancel: true });
+type ConnectionAgent = ReturnType<ClientApp['connect']>['agent'];
 
-function devinCommand() {
+export function devinCommand() {
   if (process.env.PI_DEVIN_DEVIN_BIN) return process.env.PI_DEVIN_DEVIN_BIN;
   if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
     const official = join(process.env.LOCALAPPDATA, 'devin', 'cli', 'bin', 'devin.exe');
@@ -31,13 +32,48 @@ function selectOption(options: SessionConfigOption[] | null | undefined, categor
   return options?.find(option => option.type === 'select' && (option.category === category || option.id === category));
 }
 
+function values(option: SessionConfigOption | undefined) {
+  return option?.type === 'select'
+    ? option.options.flatMap(item => 'options' in item ? item.options : [item]) : [];
+}
+
 function modelsFrom(options?: SessionConfigOption[] | null): Model[] {
+  const current = selectOption(options, 'model');
+  return values(current).map(option => {
+    const pair = /^fusion-(.+)-sidekick-(.+)$/.exec(option.value);
+    const labels = /^Fusion \((.+) \+ (.+)\)$/.exec(option.name);
+    return {
+      id: modelId('devin', 'devin', option.value), kind: 'devin', provider: 'devin',
+      modelId: option.value, label: option.name, roles: ['master', 'router', 'worker'], available: true,
+      ...(pair ? { fusion: {
+        leadId: pair[1], leadLabel: labels?.[1] ?? pair[1],
+        sidekickId: pair[2], sidekickLabel: labels?.[2] ?? pair[2],
+      } } : {}),
+      ...(current?.type === 'select' && current.currentValue === option.value
+        ? { thinkingLevels: thoughtLevels(options) } : {}),
+    };
+  });
+}
+
+function thoughtLevels(options?: SessionConfigOption[] | null) {
+  return values(selectOption(options, 'thought_level')).map(option => option.value);
+}
+
+async function chooseModel(agent: ConnectionAgent, sessionId: string, model: Model,
+  options: SessionConfigOption[] | null | undefined, signal: AbortSignal) {
   const config = selectOption(options, 'model');
-  if (config?.type !== 'select') return [];
-  return config.options.flatMap(option => 'options' in option ? option.options : [option]).map(option => ({
-    id: modelId('devin', 'devin', option.value), kind: 'devin', provider: 'devin',
-    modelId: option.value, label: option.name, roles: ['master', 'router', 'worker'], available: true,
-  }));
+  if (config?.type !== 'select' || config.currentValue === model.modelId) return options;
+  if (!values(config).some(option => option.value === model.modelId)) {
+    throw new Error('Devin 账号未返回选中的模型 ' + model.label + '。');
+  }
+  const updated = await agent.request('session/set_config_option', {
+    sessionId, configId: config.id, value: model.modelId,
+  }, deadline(signal));
+  const active = selectOption(updated.configOptions, 'model');
+  if (active?.type !== 'select' || active.currentValue !== model.modelId) {
+    throw new Error('Devin 未启用选中的模型 ' + model.label + '。');
+  }
+  return updated.configOptions;
 }
 
 export class DevinAgent implements Agent {
@@ -84,16 +120,33 @@ export class DevinAgent implements Agent {
   async list(): Promise<Model[]> {
     const status = await this.status();
     if (!status.signedIn) throw new Error(status.message);
-    const signal = AbortSignal.timeout(25000);
-    const { child, connection } = this.connect(this.cwd, new ClientApp());
+    const models = await this.inspectSession((_agent, session) => modelsFrom(session.configOptions));
+    if (!models.length) throw new Error('Devin ACP 未返回可选模型。请检查 CLI 版本和账号访问权限。');
+    return models;
+  }
+
+  thinkingLevels(model: Model) {
+    return this.inspectSession(async (agent, session, signal) => {
+      const options = await chooseModel(agent, session.sessionId, model, session.configOptions, signal);
+      return thoughtLevels(options);
+    }, model.modelId);
+  }
+
+  private async inspectSession<T>(
+    read: (agent: ConnectionAgent, session: NewSessionResponse, signal: AbortSignal) => T | Promise<T>,
+    model?: string,
+  ): Promise<T> {
+    const signal = AbortSignal.timeout(15_000);
+    const { child, connection } = this.connect(this.cwd, new ClientApp(), { model });
+    const { agent } = connection;
+    let sessionId: string | undefined;
     try {
-      await connection.agent.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} }, deadline(signal));
-      const session = await connection.agent.request('session/new', { cwd: this.cwd, mcpServers: [] }, deadline(signal));
-      const models = modelsFrom(session.configOptions);
-      await connection.agent.request('session/close', { sessionId: session.sessionId }, deadline(signal)).catch(() => {});
-      if (!models.length) throw new Error('Devin ACP 未返回可选模型。请检查 CLI 版本和账号访问权限。');
-      return models;
+      await agent.request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} }, deadline(signal));
+      const session = await agent.request('session/new', { cwd: this.cwd, mcpServers: [] }, deadline(signal));
+      sessionId = session.sessionId;
+      return await read(agent, session, signal);
     } finally {
+      if (sessionId) await agent.request('session/close', { sessionId }, deadline(AbortSignal.timeout(1500))).catch(() => {});
       connection.close();
       await stop(child);
     }
@@ -150,6 +203,9 @@ export class DevinAgent implements Agent {
           output += update.content.text;
           hooks.text(update.content.text);
         }
+        if (update.sessionUpdate === 'agent_thought_chunk' && update.content.type === 'text') {
+          hooks.thinking?.(update.content.text);
+        }
         if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
           const paths = update.content?.flatMap(content => content.type === 'diff' ? [content.path] : []) ?? [];
           if (update.kind === 'edit' || update.kind === 'delete' || update.kind === 'move') {
@@ -203,19 +259,28 @@ export class DevinAgent implements Agent {
           const updated = await agent.request('session/set_config_option', {
             sessionId, configId: mode?.id ?? 'mode', value: desired,
           }, deadline(setupSignal));
-          const active = selectOption(updated.configOptions, 'mode');
+          options = updated.configOptions;
+          const active = selectOption(options, 'mode');
           if (active?.type !== 'select' || active.currentValue !== desired) {
             throw new Error('Devin 未启用所选权限模式（' + desired + '）。');
           }
         }
       }
-      const config = selectOption(options, 'model');
-      if (config?.type === 'select' && config.currentValue !== model.modelId) {
-        if (!modelsFrom(options).some(candidate => candidate.modelId === model.modelId)) {
-          throw new Error('Devin 账号未返回选中的模型 ' + model.label + '。');
+      options = await chooseModel(agent, sessionId, model, options, setupSignal);
+      if (request.thinkingLevel !== undefined) {
+        const thought = selectOption(options, 'thought_level');
+        if (thought?.type !== 'select' || !values(thought).some(option => option.value === request.thinkingLevel)) {
+          throw new Error('Devin 当前模型不支持此思考强度。');
         }
-        await agent.request('session/set_config_option', { sessionId, configId: config.id, value: model.modelId },
-          deadline(setupSignal));
+        if (thought.currentValue !== request.thinkingLevel) {
+          const updated = await agent.request('session/set_config_option', {
+            sessionId, configId: thought.id, value: request.thinkingLevel,
+          }, deadline(setupSignal));
+          const active = selectOption(updated.configOptions, 'thought_level');
+          if (active?.type !== 'select' || active.currentValue !== request.thinkingLevel) {
+            throw new Error('Devin 未启用选中的思考强度。');
+          }
+        }
       }
       if (role !== 'router') hooks.handle(sessionId);
       const prompt: ContentBlock[] = [{

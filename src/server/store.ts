@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   busyTaskStates, type Activity, type Attachment, type Message, type Model,
-  type ApprovalMode, type Project, type Session, type Task,
+  type ApprovalMode, type Project, type Session, type Task, type TrashProject,
 } from '../shared/types.js';
 import { InputError } from './validation.js';
 
@@ -15,6 +15,8 @@ export interface StoredAttachment extends Attachment {
 interface JsonRow {
   body: string;
 }
+
+const newestSessionFirst = (a: Session, b: Session) => b.updatedAt.localeCompare(a.updatedAt);
 
 export class Store {
   private readonly db: DatabaseSync;
@@ -27,11 +29,11 @@ export class Store {
       PRAGMA journal_mode = WAL;
       PRAGMA busy_timeout = 3000;
       CREATE TABLE IF NOT EXISTS projects (
-        id TEXT PRIMARY KEY, path_key TEXT NOT NULL UNIQUE, body TEXT NOT NULL
+        id TEXT PRIMARY KEY, path_key TEXT NOT NULL UNIQUE, body TEXT NOT NULL, trashed INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS sessions (
         id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id),
-        body TEXT NOT NULL, handle TEXT
+        body TEXT NOT NULL, handle TEXT, trashed INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS messages (
         id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), body TEXT NOT NULL
@@ -49,13 +51,21 @@ export class Store {
       CREATE INDEX IF NOT EXISTS message_session ON messages(session_id);
       CREATE INDEX IF NOT EXISTS task_session ON tasks(session_id);
     `);
+    this.transaction(() => {
+      for (const table of ['projects', 'sessions']) {
+        const columns = this.db.prepare(`PRAGMA table_info(${table})`).all();
+        if (!columns.some(column => column.name === 'trashed')) {
+          this.db.exec(`ALTER TABLE ${table} ADD COLUMN trashed INTEGER NOT NULL DEFAULT 0`);
+        }
+      }
+    });
   }
 
   close() { this.db.close(); }
 
   recover() {
     this.transaction(() => {
-      for (const session of this.sessions()) {
+      for (const session of this.many<Session>('SELECT body FROM sessions')) {
         if (session.status === 'running') this.saveSession({ ...session, status: 'idle' });
         for (const message of this.messages(session.id)) {
           if (message.status === 'streaming') {
@@ -75,36 +85,76 @@ export class Store {
   }
 
   projects(): Project[] {
-    return this.many<Project>('SELECT body FROM projects ORDER BY rowid DESC');
+    return this.many<Project>('SELECT body FROM projects WHERE trashed = 0 ORDER BY rowid DESC');
   }
 
   project(id: string): Project | undefined {
-    return this.one<Project>('SELECT body FROM projects WHERE id = ?', id);
+    return this.one<Project>('SELECT body FROM projects WHERE id = ? AND trashed = 0', id);
   }
 
   addProject(directory: string, name: string): Project {
     const key = process.platform === 'win32' ? directory.toLowerCase() : directory;
-    const existing = this.one<Project>('SELECT body FROM projects WHERE path_key = ?', key);
-    if (existing) return existing;
+    const existing = this.db.prepare('SELECT body, trashed FROM projects WHERE path_key = ?').get(key);
+    if (existing?.trashed === 1) throw new InputError('此目录的项目已在回收站中，请先恢复。', 409);
+    if (existing) return JSON.parse(existing.body as string) as Project;
     const project = { id: randomUUID(), directory, name, createdAt: new Date().toISOString() };
-    this.db.prepare('INSERT INTO projects VALUES (?, ?, ?)').run(project.id, key, JSON.stringify(project));
+    this.db.prepare('INSERT INTO projects (id, path_key, body) VALUES (?, ?, ?)')
+      .run(project.id, key, JSON.stringify(project));
     return project;
   }
 
   sessions(projectId?: string): Session[] {
+    const active = `SELECT s.body FROM sessions s JOIN projects p ON p.id = s.project_id
+      WHERE s.trashed = 0 AND p.trashed = 0`;
     const sessions = projectId
-      ? this.many<Session>('SELECT body FROM sessions WHERE project_id = ?', projectId)
-      : this.many<Session>('SELECT body FROM sessions');
-    return sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      ? this.many<Session>(active + ' AND s.project_id = ?', projectId)
+      : this.many<Session>(active);
+    return sessions.sort(newestSessionFirst);
   }
 
   session(id: string): Session | undefined {
+    return this.one<Session>(`
+      SELECT s.body FROM sessions s JOIN projects p ON p.id = s.project_id
+      WHERE s.id = ? AND s.trashed = 0 AND p.trashed = 0`, id);
+  }
+
+  private storedSession(id: string): Session | undefined {
     return this.one<Session>('SELECT body FROM sessions WHERE id = ?', id);
   }
 
-  addSession(projectId: string, master: Model): Session {
+  trash(): TrashProject[] {
+    const projects: TrashProject[] = this.db.prepare(`
+      SELECT p.body, p.trashed FROM projects p
+      WHERE p.trashed = 1 OR EXISTS (SELECT 1 FROM sessions s WHERE s.project_id = p.id AND s.trashed = 1)
+      ORDER BY p.rowid DESC
+    `).all().map(row => ({ project: JSON.parse(row.body as string) as Project, trashed: row.trashed === 1, sessions: [] }));
+    const byProject = new Map(projects.map(group => [group.project.id, group]));
+    const sessions = this.many<Session>(`
+      SELECT s.body FROM sessions s JOIN projects p ON p.id = s.project_id
+      WHERE s.trashed = 1 OR p.trashed = 1`).sort(newestSessionFirst);
+    for (const session of sessions) byProject.get(session.projectId)?.sessions.push(session);
+    return projects;
+  }
+
+  setProjectTrashed(id: string, trashed: boolean) {
+    // Sessions inherit project deletion so a restore preserves any individual deletions.
+    const result = this.db.prepare('UPDATE projects SET trashed = ? WHERE id = ?').run(Number(trashed), id);
+    if (!result.changes) throw new InputError('项目不存在。', 404);
+  }
+
+  setSessionTrashed(id: string, trashed: boolean) {
+    const session = this.storedSession(id);
+    if (!session) throw new InputError('对话不存在。', 404);
+    if (!this.project(session.projectId)) {
+      if (trashed) return;
+      throw new InputError('请先恢复所属项目。', 409);
+    }
+    this.db.prepare('UPDATE sessions SET trashed = ? WHERE id = ?').run(Number(trashed), id);
+  }
+
+  addSession(projectId: string, master: Model, thinkingLevel?: string): Session {
     const session: Session = {
-      id: randomUUID(), projectId, master, title: '新对话', status: 'idle', updatedAt: new Date().toISOString(),
+      id: randomUUID(), projectId, master, thinkingLevel, title: '新对话', status: 'idle', updatedAt: new Date().toISOString(),
     };
     this.db.prepare('INSERT INTO sessions (id, project_id, body) VALUES (?, ?, ?)')
       .run(session.id, projectId, JSON.stringify(session));
@@ -127,7 +177,8 @@ export class Store {
   beginTurn(session: Session, message: Message, reply: Message, approvalMode: ApprovalMode) {
     this.transaction(() => {
       const current = this.session(session.id);
-      if (!current || current.status === 'running') throw new InputError('对话正在执行。', 409);
+      if (!current) throw new InputError('对话不存在。', 404);
+      if (current.status === 'running') throw new InputError('对话正在执行。', 409);
       this.saveSession({
         ...current, status: 'running', approvalMode, updatedAt: message.createdAt,
         title: current.title === '新对话' ? (message.text.slice(0, 48) || '附件对话') : current.title,
@@ -140,7 +191,7 @@ export class Store {
   finishTurn(id: string, message: Message) {
     this.transaction(() => {
       this.saveMessage(id, message);
-      const session = this.session(id)!;
+      const session = this.storedSession(id)!;
       this.saveSession({ ...session, status: 'idle', updatedAt: new Date().toISOString() });
     });
   }

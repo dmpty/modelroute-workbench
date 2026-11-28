@@ -1,35 +1,41 @@
 <section class="settings-sheet" aria-label="路由配置">
   <div class="sheet-head"><div><h1>路由配置</h1><p>为主会话、任务判断和执行选择模型。</p></div>
-    <button class="btn" @click="$emit('models')">管理模型</button>
+    <button class="btn" @click="$emit('models')"><Icon name="cpu" /> 管理模型</button>
   </div>
   <form @submit.prevent="save">
     <div class="setting-card">
-      <h2>模型角色</h2>
+      <div class="card-heading"><div><h2>模型角色</h2><p>每条消息先交给主对话，任务经路由判断后分配给执行模型。</p></div></div>
       <div class="roles-form">
-        <div v-for="field in roles" :key="field.role" class="field">
+        <div v-for="field in roles" :key="field.role" class="field role-field">
+          <span class="role-tag"><i aria-hidden="true"></i>{{ field.role }}</span>
           <strong>{{ field.label }}</strong>
           <span>{{ field.description }}</span>
-          <ModelPicker v-model="form[field.key]" :label="field.label + '模型'" :options="options(field.role)" />
+          <ModelPicker v-model="form[field.key]" v-model:thinking-level="form[field.level]" :label="field.label + '模型'"
+            :options="options(field.role)" :selected-model="selected(form[field.key])" />
         </div>
       </div>
     </div>
     <div class="setting-card">
       <div class="card-heading"><div><h2>任务规则</h2><p>用自然语言描述模型适用的工作。</p></div>
         <button class="btn sm" type="button" :disabled="!options('worker').length || form.rules.length >= 32"
-          @click="form.rules.push({ description: '', modelId: '' })">＋ 添加规则</button>
+          @click="form.rules.push({ description: '', modelId: '' })"><Icon name="plus" /> 添加规则</button>
       </div>
-      <p v-if="!form.rules.length" class="muted">还没有规则。任务会使用默认模型。</p>
-      <div v-for="(rule, index) in form.rules" :key="index" class="rule-row">
-        <textarea v-model="rule.description" :aria-label="'规则 ' + (index + 1)" rows="2" maxlength="3000"
-          required placeholder="例如，界面和交互设计"></textarea>
-        <ModelPicker v-model="rule.modelId" :label="'规则 ' + (index + 1) + ' 的执行模型'" :options="options('worker')" />
-        <button class="btn quiet" type="button" :aria-label="'移除规则 ' + (index + 1)" @click="form.rules.splice(index, 1)">×</button>
+      <p v-if="!form.rules.length" class="empty-note"><Icon name="route" />还没有规则。任务会使用默认执行模型。</p>
+      <div class="rule-list">
+        <div v-for="(rule, index) in form.rules" :key="index" class="rule-row">
+          <textarea v-model="rule.description" :aria-label="'规则 ' + (index + 1)" rows="3" maxlength="3000"
+            required placeholder="例如，界面和交互设计"></textarea>
+          <ModelPicker v-model="rule.modelId" v-model:thinking-level="rule.thinkingLevel" :label="'规则 ' + (index + 1) + ' 的执行模型'"
+            :options="options('worker')" :selected-model="selected(rule.modelId)" />
+          <button class="btn icon quiet rule-remove" type="button" :title="'移除规则 ' + (index + 1)" :aria-label="'移除规则 ' + (index + 1)"
+            @click="form.rules.splice(index, 1)"><Icon name="trash" /></button>
+        </div>
       </div>
     </div>
-    <div class="sheet-actions">
-      <span v-if="saved" class="success-text" role="status">已保存</span>
+    <div class="sheet-actions sticky-actions">
+      <Transition name="fade"><span v-if="saved" class="saved-note" role="status"><Icon name="check" /> 已保存</span></Transition>
       <button class="btn primary" :disabled="saving || !canSave">
-        {{ saving ? '保存中…' : '保存路由配置' }}
+        <Icon v-if="saving" name="loader" class="spin" />{{ saving ? '保存中…' : '保存路由配置' }}
       </button>
     </div>
   </form>

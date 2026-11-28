@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getAgentDir, ModelRuntime, readStoredCredential } from '@earendil-works/pi-coding-agent';
 import type { AuthFlow, Model, ModelSettings, Routing } from '../shared/types.js';
+import { thinkingLevels } from '../shared/model-options.js';
 import { type Config, type Redactor, readJson, writeJson } from './config.js';
 import type { DevinAgent } from './devin-agent.js';
 import type { Scripts } from './scripts.js';
@@ -26,6 +27,9 @@ type Flow = {
 
 export class ModelCatalog {
   private devinModels: Model[] = [];
+  private readonly devinThinking = new Map<string, Promise<string[]>>();
+  private readonly inspections = [Promise.resolve(), Promise.resolve(), Promise.resolve()];
+  private nextInspection = 0;
   private devinStatus?: ModelSettings['devin'];
   private pi?: ModelRuntime;
   private readonly flows = new Map<string, Flow>();
@@ -47,9 +51,9 @@ export class ModelCatalog {
     ]);
     this.pi = runtime;
     this.devinStatus = devin;
-    if (!devin.signedIn) this.devinModels = [];
+    if (!devin.signedIn) this.replaceDevin([]);
     else {
-      try { this.devinModels = await this.devin.list(); }
+      try { this.replaceDevin(await this.devin.list()); }
       catch (error) { this.devinStatus = { ...devin, message: this.redactor.clean(errorText(error), 1000) }; }
     }
     this.hideNativeSecrets();
@@ -59,11 +63,11 @@ export class ModelCatalog {
   async syncDevin() {
     this.devinStatus = await this.devin.status();
     if (!this.devinStatus.signedIn) {
-      this.devinModels = [];
+      this.replaceDevin([]);
       this.changed();
       throw new InputError(this.devinStatus.message);
     }
-    this.devinModels = await this.devin.list();
+    this.replaceDevin(await this.devin.list());
     this.changed();
   }
 
@@ -86,11 +90,22 @@ export class ModelCatalog {
         id, modelId: model.id, kind: 'pi', provider: model.provider, label: model.name,
         roles: settings.textOnlyPiModels?.includes(id) ? ['router', 'worker'] : ['master', 'router', 'worker'],
         available: available.has(id), image: model.input.includes('image'), toolCalling: !settings.textOnlyPiModels?.includes(id),
+        thinkingLevels: model.reasoning ? thinkingLevels.filter(level => {
+          const mapped = model.thinkingLevelMap?.[level];
+          return mapped !== null && ((level !== 'xhigh' && level !== 'max') || mapped !== undefined);
+        }) : undefined,
       };
     });
     const piError = runtime?.getError();
     return {
-      models: [...this.devinModels, ...native, ...models], providers, scripts,
+      models: [...this.devinModels, ...native, ...models].map(model => {
+        const name = settings.fusionNames?.[model.id];
+        return {
+          ...model, label: name || model.label, fusionConfigured: model.fusion ? Boolean(name) : undefined,
+          enabled: settings.modelVisibility?.[model.id] ?? (!model.fusion || Boolean(name)),
+        };
+      }),
+      providers, scripts,
       piError: piError ? this.redactor.clean(piError, 1200) : undefined,
       devin: this.devinStatus ?? { available: false, signedIn: false, message: '正在检查 Devin CLI。' },
     };
@@ -98,24 +113,107 @@ export class ModelCatalog {
 
   routing(): Routing { return this.config.read().routing; }
 
-  setRouting(value: unknown) {
-    const raw = object(value);
-    const models = this.snapshot().models;
-    const valid = (value: unknown, role: 'master' | 'router' | 'worker') => {
-      const id = string(value, '模型 ID', 600);
-      if (!models.some(model => model.id === id && model.available && model.roles.includes(role))) {
-        throw new InputError('选中的 ' + role + ' 模型不可用。');
+  async thinkingOptions(id: string) {
+    const model = this.devinModels.find(item => item.id === id);
+    if (!model) throw new InputError('Devin 模型不存在。', 404);
+    if (model.thinkingLevels !== undefined) return model.thinkingLevels;
+    const pending = this.devinThinking.get(id);
+    if (pending) return pending;
+    const lane = this.nextInspection++ % this.inspections.length;
+    const inspection = this.inspections[lane].then(async () => {
+      try {
+        const levels = await this.devin.thinkingLevels(model);
+        if (this.devinThinking.get(id) === inspection) model.thinkingLevels = levels;
+        return levels;
+      } catch (error) {
+        throw new InputError('无法读取 Devin 思考强度。' + this.redactor.clean(errorText(error), 260), 502);
+      } finally {
+        if (this.devinThinking.get(id) === inspection) this.devinThinking.delete(id);
       }
-      return id;
-    };
+    });
+    this.devinThinking.set(id, inspection);
+    this.inspections[lane] = inspection.then(() => {}, () => {});
+    return inspection;
+  }
+
+  private replaceDevin(models: Model[]) {
+    this.devinModels = models;
+    this.devinThinking.clear();
+  }
+
+  setModelEnabled(value: unknown) {
+    const raw = object(value);
+    const id = string(raw.id, '模型 ID', 600);
+    const model = this.snapshot().models.find(item => item.id === id);
+    if (!model || (model.fusion && !model.fusionConfigured)) throw new InputError('模型不存在。', 404);
+    if (typeof raw.enabled !== 'boolean') throw new InputError('请选择模型的启用状态。');
+    const enabled = raw.enabled;
+    this.config.update(settings => { settings.modelVisibility = { ...settings.modelVisibility, [id]: enabled }; });
+    this.changed();
+  }
+
+  saveFusion(value: unknown) {
+    const raw = object(value);
+    const id = string(raw.id, 'Fusion 模型 ID', 600);
+    const model = this.devinModels.find(item => item.id === id && item.fusion);
+    if (!model) throw new InputError('Devin ACP 未提供此 Fusion 组合。');
+    const proposed = raw.name === undefined ? '' : string(raw.name, 'Fusion 显示名称', 160, true);
+    const name = this.redactor.clean(proposed, 160) || model.label;
+    this.config.update(settings => {
+      settings.fusionNames = { ...settings.fusionNames, [id]: name };
+      settings.modelVisibility = { ...settings.modelVisibility, [id]: true };
+    });
+    this.changed();
+  }
+
+  async setRouting(value: unknown) {
+    const raw = object(value);
+    const choice = (id: unknown, level: unknown) => ({
+      modelId: string(id, '模型 ID', 600),
+      ...(level === undefined || level === '' ? {} : { thinkingLevel: string(level, '思考强度', 80) }),
+    });
+    const master = choice(raw.masterId, raw.masterThinkingLevel);
+    const router = choice(raw.routerId, raw.routerThinkingLevel);
+    const worker = choice(raw.defaultWorkerId, raw.defaultWorkerThinkingLevel);
     const routing: Routing = {
-      masterId: valid(raw.masterId, 'master'), routerId: valid(raw.routerId, 'router'),
-      defaultWorkerId: valid(raw.defaultWorkerId, 'worker'),
+      masterId: master.modelId, ...(master.thinkingLevel === undefined ? {} : { masterThinkingLevel: master.thinkingLevel }),
+      routerId: router.modelId, ...(router.thinkingLevel === undefined ? {} : { routerThinkingLevel: router.thinkingLevel }),
+      defaultWorkerId: worker.modelId, ...(worker.thinkingLevel === undefined ? {} : { defaultWorkerThinkingLevel: worker.thinkingLevel }),
       rules: list(raw.rules ?? [], '路由规则', 32).map(value => {
         const rule = object(value, '规则');
-        return { description: string(rule.description, '规则描述', 3000), modelId: valid(rule.modelId, 'worker') };
+        return { description: string(rule.description, '规则描述', 3000), ...choice(rule.modelId, rule.thinkingLevel) };
       }),
     };
+    const validate = (missing?: Set<string>, verified?: Map<string, string[]>) => {
+      const models = new Map(this.snapshot().models.map(model => [model.id, model]));
+      const previous = this.routing();
+      const valid = (target: ReturnType<typeof choice>, role: 'master' | 'router' | 'worker', retained: boolean) => {
+        if (retained) return;
+        const model = models.get(target.modelId);
+        if (!model?.available || model.enabled === false || !model.roles.includes(role)) {
+          throw new InputError('请为 ' + role + ' 选择已启用且可用的模型。');
+        }
+        if (target.thinkingLevel === undefined) return;
+        const levels = model.thinkingLevels ?? verified?.get(model.id);
+        if (!levels && model.kind === 'devin' && missing) missing.add(model.id);
+        else if (!levels?.includes(target.thinkingLevel)) throw new InputError('所选模型不支持此思考强度。');
+      };
+      valid(master, 'master', master.modelId === previous.masterId && master.thinkingLevel === previous.masterThinkingLevel);
+      valid(router, 'router', router.modelId === previous.routerId && router.thinkingLevel === previous.routerThinkingLevel);
+      valid(worker, 'worker', worker.modelId === previous.defaultWorkerId && worker.thinkingLevel === previous.defaultWorkerThinkingLevel);
+      const oldRules = [...previous.rules];
+      for (const rule of routing.rules) {
+        const index = oldRules.findIndex(item => item.modelId === rule.modelId && item.thinkingLevel === rule.thinkingLevel);
+        if (index !== -1) oldRules.splice(index, 1);
+        valid(rule, 'worker', index !== -1);
+      }
+    };
+    const missing = new Set<string>();
+    validate(missing);
+    if (missing.size) {
+      const levels = await Promise.all([...missing].map(async id => [id, await this.thinkingOptions(id)] as const));
+      validate(undefined, new Map(levels));
+    }
     this.config.update(settings => { settings.routing = routing; });
     this.changed();
     return routing;

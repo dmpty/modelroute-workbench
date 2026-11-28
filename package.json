@@ -1,21 +1,20 @@
 {
-  "name": "pi-devin-router",
+  "name": "modelroute-workbench",
   "version": "0.1.1",
   "private": true,
-  "description": "Local Pi workbench with task-level routing and Devin ACP",
+  "description": "Local workbench for routing tasks across Pi models, ACP agents and scripts",
   "type": "module",
   "engines": {
     "node": ">=22.19.0"
   },
   "bin": {
+    "modelroute-workbench": "./dist/server/main.js",
     "pi-devin": "./dist/server/main.js"
   },
   "files": [
     "dist",
     "extensions",
-    "README.md",
-    "docs/implementation-decisions.md",
-    "pi-devin-router-requirements-v2.md"
+    "README.md"
   ],
   "scripts": {
     "build:server": "tsc -p tsconfig.server.json",
@@ -32,6 +31,7 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "5.2.8",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "24.19.4",
     "@types/ws": "8.18.2",

@@ -8,6 +8,8 @@ export interface Settings {
   scripts: { directory: string; enabled: boolean }[];
   remoteModels: Record<string, string>;
   textOnlyPiModels?: string[];
+  modelVisibility?: Record<string, boolean>;
+  fusionNames?: Record<string, string>;
 }
 
 export function readJson<T>(path: string, initial: T): T {
@@ -94,6 +96,14 @@ export class Redactor {
         }
       }
     }
-    return this.clean(hold ? value.slice(0, -hold) : value);
+    if (!hold) return this.clean(value);
+    const cutoff = value.length - hold;
+    let end = cutoff;
+    // Keep any complete credential that crosses the cutoff so clean() can redact it in full.
+    for (const secret of this.ordered) {
+      const start = value.lastIndexOf(secret, cutoff);
+      if (start !== -1) end = Math.max(end, start + secret.length);
+    }
+    return this.clean(value.slice(0, end));
   }
 }

@@ -1,29 +1,60 @@
 <section class="chat-panel" aria-label="对话">
   <div class="chat-scroll" ref="scroll">
     <div v-if="!detail?.messages.length" class="chat-empty">
-      <div class="chat-symbol" aria-hidden="true">›_</div>
+      <div class="empty-trace" aria-hidden="true">
+        <span class="trace-node"><i></i><b>Master</b></span><span class="trace-rail"></span>
+        <span class="trace-node"><i></i><b>Router</b></span><span class="trace-rail"></span>
+        <span class="trace-node"><i></i><b>Worker</b></span>
+      </div>
       <h1>{{ detail ? '开始对话' : project ? '在项目中开始对话' : '选择一个本地项目' }}</h1>
       <p v-if="detail">描述你想完成的工作，主模型会安排任务并汇报结果。</p>
       <p v-else-if="project && !ready">先设置主对话、路由和默认执行模型。</p>
       <p v-else-if="project">为 {{ project.name }} 新建会话后开始工作。</p>
       <p v-else>添加项目目录，给执行模型一个读写文件和运行命令的位置。</p>
-      <button v-if="!project" class="btn primary" @click="$emit('project')"><span aria-hidden="true">＋</span> 添加项目</button>
-      <button v-else-if="!detail && !ready" class="btn primary" @click="$emit('routing')">配置路由</button>
-      <button v-else-if="!detail" class="btn primary" @click="$emit('session')">新建对话</button>
+      <button v-if="!project" class="btn primary" @click="$emit('project')"><Icon name="folder-plus" /> 添加项目</button>
+      <button v-else-if="!detail && !ready" class="btn primary" @click="$emit('routing')"><Icon name="route" /> 配置路由</button>
+      <button v-else-if="!detail" class="btn primary" @click="$emit('session')"><Icon name="chat-plus" /> 新建对话</button>
     </div>
     <div v-else class="messages">
-      <article v-for="message in detail.messages" :key="message.id" class="message" :class="message.role">
+      <article v-for="message in detail.messages" :key="message.id" class="message" :class="[message.role, message.status]">
         <div class="message-header">
-          <span class="speaker-mark" aria-hidden="true">{{ message.role === 'user' ? '你' : 'π' }}</span>
+          <svg v-if="message.role === 'assistant'" class="speaker-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" /><path d="M9 16h4l5-6h5m-10 6 5 6h5" />
+          </svg>
           <strong>{{ message.role === 'user' ? '你' : detail.session.master.label }}</strong>
+          <span v-if="message.role === 'assistant' && detail.session.thinkingLevel" class="meta-chip">
+            思考 {{ thinkingLabels[detail.session.thinkingLevel] ?? detail.session.thinkingLevel }}
+          </span>
           <time :datetime="message.createdAt">{{ clock(message.createdAt) }}</time>
-          <span v-if="message.status === 'streaming'" class="message-status">回复中</span>
-          <span v-else-if="message.status === 'failed'" class="warning-text">执行失败</span>
-          <span v-else-if="message.status === 'cancelled'" class="muted">已停止</span>
+          <span v-if="message.status === 'streaming'" class="message-status"><i class="live-dot" aria-hidden="true"></i>回复中</span>
+          <span v-else-if="message.status === 'failed'" class="status-pill danger"><Icon name="alert" :size="13" />执行失败</span>
+          <span v-else-if="message.status === 'cancelled'" class="status-pill"><Icon name="state-cancelled" :size="13" />已停止</span>
         </div>
         <div v-if="message.attachments.length" class="attachment-row">
-          <span v-for="file in message.attachments" :key="file.id" class="attachment-chip">{{ file.name }}</span>
+          <span v-for="file in message.attachments" :key="file.id" class="attachment-chip" :title="file.name">
+            <Icon :name="file.mimeType.startsWith('image/') ? 'image' : 'file'" :size="13" /><span class="chip-name">{{ file.name }}</span>
+          </span>
         </div>
+        <details v-if="message.process && (message.process.thinking || message.process.activity.length)" class="reply-process">
+          <summary>
+            <Icon :name="message.process.thinking ? 'spark' : 'wrench'" :size="14" />
+            <span>{{ message.process.thinking && message.process.activity.length ? '思考与工具调用' : message.process.thinking ? '思考' : '工具调用' }}</span>
+            <span v-if="message.process.activity.length" class="count">{{ message.process.activity.length }}</span>
+            <Icon name="chevron-down" :size="14" class="disclosure" />
+          </summary>
+          <div class="reply-process-body">
+            <div v-if="message.process.thinking" class="thinking-text message-text">{{ message.process.thinking }}</div>
+            <ol v-if="message.process.activity.length" class="activity-list">
+              <li v-for="(event, index) in message.process.activity" :key="index" :class="event.kind">
+                <time :datetime="event.at">{{ clock(event.at) }}</time>
+                <div :class="{ 'warning-text': event.kind === 'warning' }">
+                  {{ event.title }}<MarkdownReply v-if="event.detail" class="activity-detail"
+                    :text="event.detail" :session-id="detail.session.id" />
+                </div>
+              </li>
+            </ol>
+          </div>
+        </details>
         <div class="message-body">
           <MarkdownReply v-if="message.role === 'assistant' && message.text" :text="message.text" :session-id="detail.session.id" />
           <template v-else>
@@ -41,36 +72,50 @@
     </div>
   </div>
   <div class="composer-wrap">
-    <form class="composer" @submit.prevent="$emit('send')">
+    <form class="composer" :class="{ inactive: !detail || busy }" @submit.prevent="$emit('send')">
       <div v-if="attachments.length" class="attachment-row">
-        <span v-for="file in attachments" :key="file.id" class="attachment-chip">
-          {{ file.name }} <button type="button" class="chip-remove" :aria-label="'移除 ' + file.name" @click="$emit('remove', file.id)">×</button>
+        <span v-for="file in attachments" :key="file.id" class="attachment-chip removable" :title="file.name">
+          <Icon :name="file.mimeType.startsWith('image/') ? 'image' : 'file'" :size="13" /><span class="chip-name">{{ file.name }}</span>
+          <button type="button" class="chip-remove" :aria-label="'移除 ' + file.name" @click="$emit('remove', file.id)"><Icon name="x" :size="12" /></button>
         </span>
       </div>
-      <textarea id="chat-input" aria-label="发给主模型的消息" rows="3" maxlength="32000"
+      <textarea id="chat-input" ref="input" aria-label="发给主模型的消息" rows="2" maxlength="32000"
         :value="modelValue" :disabled="!detail || busy"
         :placeholder="busy ? '当前对话正在执行…' : '给主模型发送消息…'"
-        @input="$emit('update:modelValue', $event.target.value)"
+        @input="$emit('update:modelValue', $event.target.value); grow()"
         @keydown.ctrl.enter.prevent="$emit('send')" @keydown.meta.enter.prevent="$emit('send')"></textarea>
       <div class="composer-actions">
         <div class="inline-actions">
-          <button type="button" class="btn quiet" :disabled="!detail || busy || uploading" @click="fileInput?.click()">
-            <span aria-hidden="true">＋</span> {{ uploading ? '上传中…' : '附件' }}
+          <button type="button" class="btn quiet sm" :disabled="!detail || busy || uploading" @click="fileInput?.click()">
+            <Icon :name="uploading ? 'loader' : 'paperclip'" :class="{ spin: uploading }" /> {{ uploading ? '上传中…' : '附件' }}
           </button>
           <input ref="fileInput" type="file" multiple hidden
             @change="$emit('attach', $event.target.files); $event.target.value = ''">
-          <select class="composer-permission" aria-label="发送权限" :value="approvalMode" :disabled="!detail || busy || sending"
-            @change="$emit('update:approvalMode', $event.target.value)">
-            <option value="ask">请求批准</option>
-            <option value="assist">帮我批准</option>
-            <option value="full">完整权限</option>
-          </select>
-          <kbd>Ctrl ↵</kbd>
+          <div class="permission" ref="permission" @focusout="leavePermission">
+            <button ref="permissionTrigger" type="button" class="permission-trigger" :class="'mode-' + approvalMode"
+              aria-haspopup="menu" :aria-expanded="permissionOpen" :aria-label="'发送权限：' + currentMode.label"
+              :disabled="!detail || busy || sending" @click="togglePermission" @keydown="permissionKey">
+              <Icon :name="currentMode.icon" :size="14" /><span>{{ currentMode.label }}</span><Icon name="chevron-down" :size="13" class="disclosure" />
+            </button>
+            <Transition name="pop">
+              <div v-if="permissionOpen" ref="permissionMenu" class="permission-menu" role="menu" aria-label="发送权限" @keydown="permissionKey">
+                <button v-for="mode in modes" :key="mode.id" type="button" role="menuitemradio" :class="'mode-' + mode.id"
+                  :aria-checked="approvalMode === mode.id" @click="chooseMode(mode.id)">
+                  <Icon :name="mode.icon" :size="16" class="mode-icon" />
+                  <span><strong>{{ mode.label }}</strong><small>{{ mode.description }}</small></span>
+                  <Icon v-if="approvalMode === mode.id" name="check" :size="15" class="mode-check" />
+                </button>
+              </div>
+            </Transition>
+          </div>
         </div>
-        <button v-if="busy" type="button" class="btn stop" @click="$emit('cancel')"><span aria-hidden="true">■</span> 停止执行</button>
-        <button v-else class="btn primary" :disabled="!detail || (!modelValue.trim() && !attachments.length) || sending || uploading">
-          发送 <span aria-hidden="true">↑</span>
-        </button>
+        <div class="inline-actions">
+          <kbd v-if="!busy" aria-hidden="true">Ctrl ↵</kbd>
+          <button v-if="busy" type="button" class="btn stop" @click="$emit('cancel')"><Icon name="stop" /> 停止执行</button>
+          <button v-else class="btn primary send" :disabled="!detail || (!modelValue.trim() && !attachments.length) || sending || uploading">
+            <Icon :name="sending ? 'loader' : 'arrow-up'" :class="{ spin: sending }" /> 发送
+          </button>
+        </div>
       </div>
     </form>
   </div>

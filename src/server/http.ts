@@ -101,10 +101,28 @@ export async function createServer(dataDir: string) {
   app.get('/api/state', () => ({
     projects: workbench.store.projects(), sessions: workbench.store.sessions(), routing: workbench.catalog.routing(),
   }));
+  app.get('/api/trash', () => workbench.store.trash());
   app.get<{ Querystring: { path?: string } }>('/api/directories', request => directories(request.query.path));
   app.post('/api/projects', (request, reply) => reply.code(201).send(workbench.addProject(request.body)));
+  app.delete<{ Params: { id: string } }>('/api/projects/:id', (request, reply) => {
+    workbench.setProjectTrashed(request.params.id, true);
+    return reply.code(204).send();
+  });
+  app.post<{ Params: { id: string } }>('/api/projects/:id/restore', (request, reply) => {
+    workbench.setProjectTrashed(request.params.id, false);
+    return reply.code(204).send();
+  });
+  app.get<{ Params: { id: string } }>('/api/projects/:id/resources', request => workbench.resources(request.params.id));
   app.post('/api/sessions', (request, reply) => reply.code(201).send(workbench.addSession(request.body)));
   app.get<{ Params: { id: string } }>('/api/sessions/:id', request => workbench.detail(request.params.id));
+  app.delete<{ Params: { id: string } }>('/api/sessions/:id', (request, reply) => {
+    workbench.setSessionTrashed(request.params.id, true);
+    return reply.code(204).send();
+  });
+  app.post<{ Params: { id: string } }>('/api/sessions/:id/restore', (request, reply) => {
+    workbench.setSessionTrashed(request.params.id, false);
+    return reply.code(204).send();
+  });
   app.post<{ Params: { id: string } }>('/api/sessions/:id/messages', (request, reply) =>
     reply.code(202).send(workbench.send(request.params.id, request.body)));
   app.post<{ Params: { id: string } }>('/api/sessions/:id/cancel', (request, reply) => {
@@ -145,6 +163,17 @@ export async function createServer(dataDir: string) {
   );
 
   app.get('/api/models', () => workbench.catalog.snapshot());
+  app.get<{ Querystring: { id: string } }>('/api/models/thinking', async request => ({
+    levels: await workbench.catalog.thinkingOptions(string(request.query.id, '模型 ID', 600)),
+  }));
+  app.put('/api/models/visibility', (request, reply) => {
+    workbench.catalog.setModelEnabled(request.body);
+    return reply.code(204).send();
+  });
+  app.put('/api/models/devin/fusion', (request, reply) => {
+    workbench.catalog.saveFusion(request.body);
+    return reply.code(204).send();
+  });
   app.post('/api/models/refresh', async () => { await workbench.catalog.refresh(); return workbench.catalog.snapshot(); });
   app.post('/api/models/devin/sync', async () => {
     await workbench.catalog.syncDevin();

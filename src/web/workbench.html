@@ -1,54 +1,120 @@
-<div class="workbench">
+<div class="workbench" :class="{ 'nav-open': navOpen }">
   <header class="topbar">
-    <button class="brand" @click="tab = 'chat'" aria-label="Pi 开发工作台">
-      <span class="brand-mark" aria-hidden="true">π</span><span>Pi 开发工作台</span>
-    </button>
+    <div class="topbar-start">
+      <button class="btn icon nav-toggle" type="button" aria-controls="sidebar" :aria-expanded="navOpen"
+        :aria-label="navOpen ? '收起项目与对话' : '展开项目与对话'" @click="navOpen = !navOpen">
+        <Icon :name="navOpen ? 'x' : 'menu'" :size="18" />
+      </button>
+      <button class="brand" @click="tab = 'chat'; navOpen = false" aria-label="ModelRoute Workbench">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" />
+          <path d="M9 16h4l5-6h5m-10 6 5 6h5" />
+        </svg>
+        <span class="brand-name">ModelRoute Workbench</span>
+      </button>
+    </div>
     <nav class="main-tabs" aria-label="主导航">
       <button v-for="item in tabs" :key="item.id" :class="{ selected: tab === item.id }"
-        :aria-current="tab === item.id ? 'page' : undefined" @click="tab = item.id">{{ item.label }}</button>
+        :aria-current="tab === item.id ? 'page' : undefined" @click="tab = item.id; navOpen = false">
+        <Icon :name="item.icon" /><span>{{ item.label }}</span>
+      </button>
     </nav>
-    <div class="connection" role="status"><i class="dot" :class="{ live: connection === '本地已连接' }"></i>{{ connection }}</div>
+    <div class="topbar-end">
+      <div class="connection" role="status" :class="{ live: connection === '本地已连接', retry: connection === '正在重连' }"
+        :title="connection">
+        <i class="dot" aria-hidden="true"></i><span>{{ connection }}</span>
+      </div>
+      <ThemeSwitch class="topbar-theme" />
+    </div>
   </header>
   <div class="layout" :class="{ 'settings-layout': tab !== 'chat', 'show-mobile-tasks': mobileTasks }">
-    <aside class="sidebar" aria-label="项目与对话">
-      <div class="side-section">
-        <div class="side-heading"><h2>项目</h2><button class="btn icon" title="添加项目" aria-label="添加项目" @click="showProject">＋</button></div>
-        <button v-for="item in state.projects" :key="item.id" class="project-button" :class="{ active: projectId === item.id }"
-          :title="item.directory" :aria-pressed="projectId === item.id" @click="openProject(item.id); tab = 'chat'">
-          <span class="folder-icon" aria-hidden="true"></span>
-          <span class="item-text"><strong>{{ item.name }}</strong><small>{{ item.directory }}</small></span>
+    <div class="scrim" aria-hidden="true" @click="navOpen = false; mobileTasks = false"></div>
+    <aside id="sidebar" class="sidebar" :aria-label="trashOpen ? '回收站' : '项目与对话'">
+      <div v-if="trashOpen" class="trash-heading">
+        <button ref="trashBack" class="btn quiet foot-link" type="button" @click="hideTrash">
+          <Icon name="arrow-left" /> 返回
         </button>
-        <button v-if="!state.projects.length" class="side-add" @click="showProject"><span aria-hidden="true">＋</span> 添加本地目录</button>
+        <h2>回收站</h2>
       </div>
-      <div class="side-section session-list">
-        <div class="side-heading"><h2>对话</h2><button class="btn icon" title="新建对话" aria-label="新建对话" @click="addSession">＋</button></div>
-        <button v-for="session in sessions" :key="session.id" class="session-button"
-          :class="{ active: sessionId === session.id }" :aria-pressed="sessionId === session.id" @click="openSession(session.id)">
-          <i class="dot" :class="{ live: session.status === 'running' }"></i>
-          <span>{{ session.title }}</span>
-        </button>
-        <p v-if="!sessions.length" class="side-empty">还没有对话</p>
+      <div class="side-section project-section">
+        <div class="side-heading"><h2>项目</h2>
+          <button v-if="!trashOpen" class="btn icon sm" title="添加项目" aria-label="添加项目" @click="showProject"><Icon name="folder-plus" /></button>
+        </div>
+        <div v-for="row in sidebarProjects" :key="row.project.id" class="side-row">
+          <button class="project-button" type="button" :class="{ active: sidebarProjectId === row.project.id }"
+            :title="row.project.directory" :aria-pressed="sidebarProjectId === row.project.id" @click="selectSidebarProject(row.project.id)">
+            <span class="item-icon" aria-hidden="true"><Icon name="folder" /></span>
+            <span class="item-text"><strong>{{ row.project.name }}</strong><small>{{ row.project.directory }}</small></span>
+          </button>
+          <button v-if="!trashOpen || row.trashed" class="btn icon sm side-action" type="button"
+            :class="trashOpen ? 'side-restore' : 'side-delete'" :disabled="trashBusy"
+            :title="trashOpen ? '恢复项目' : '删除项目'" :aria-label="(trashOpen ? '恢复项目 ' : '删除项目 ') + row.project.name"
+            @click="trashOpen ? changeTrash('projects', row.project.id, true) : confirmDelete('projects', row.project.id, row.project.name)">
+            <Icon :name="trashOpen ? 'restore' : 'trash'" :size="15" />
+          </button>
+        </div>
+        <button v-if="!trashOpen && !sidebarProjects.length" class="side-add" @click="showProject"><Icon name="plus" /> 添加本地目录</button>
+        <p v-if="trashOpen && !sidebarProjects.length" class="side-empty" role="status">
+          {{ trashGroups ? '回收站为空。' : '正在读取回收站…' }}
+        </p>
+      </div>
+      <div v-if="!trashOpen || trashProject" class="side-section session-list">
+        <div class="side-heading"><h2>对话</h2>
+          <button v-if="!trashOpen" class="btn icon sm" title="新建对话" aria-label="新建对话" @click="addSession(); navOpen = false"><Icon name="chat-plus" /></button>
+        </div>
+        <div v-for="session in sidebarSessions" :key="session.id" class="side-row">
+          <button v-if="!trashOpen" class="session-button" type="button" :title="session.title"
+            :class="{ active: sessionId === session.id }" :aria-pressed="sessionId === session.id" @click="openSession(session.id); navOpen = false">
+            <i class="dot" :class="{ live: session.status === 'running' }" aria-hidden="true"></i>
+            <span>{{ session.title }}</span>
+            <span v-if="session.status === 'running'" class="visually-hidden">（执行中）</span>
+          </button>
+          <div v-else class="session-button" :title="session.title">
+            <i class="dot" aria-hidden="true"></i><span>{{ session.title }}</span>
+          </div>
+          <button v-if="!trashOpen || !trashProject?.trashed" class="btn icon sm side-action" type="button"
+            :class="trashOpen ? 'side-restore' : 'side-delete'" :disabled="trashBusy"
+            :title="trashOpen ? '恢复对话' : '删除对话'" :aria-label="(trashOpen ? '恢复对话 ' : '删除对话 ') + session.title"
+            @click="trashOpen ? changeTrash('sessions', session.id, true) : confirmDelete('sessions', session.id, session.title)">
+            <Icon :name="trashOpen ? 'restore' : 'trash'" :size="15" />
+          </button>
+        </div>
+        <p v-if="!sidebarSessions.length" class="side-empty">
+          {{ trashOpen ? '此项目没有对话。' : project ? '还没有对话，点击右上角新建。' : '添加项目后可以新建对话。' }}
+        </p>
       </div>
       <div class="sidebar-foot">
-        <button class="btn quiet" @click="tab = 'models'"><span aria-hidden="true">⚙</span> 模型与凭证</button>
+        <div class="foot-links">
+          <button v-if="!trashOpen" ref="trashLink" class="btn quiet foot-link" type="button" @click="showTrash">
+            <Icon name="trash" /> 回收站
+          </button>
+          <button class="btn quiet foot-link" :class="{ current: tab === 'models' }" @click="tab = 'models'; navOpen = false">
+            <Icon name="key" /> 模型与凭证
+          </button>
+        </div>
+        <ThemeSwitch class="sidebar-theme" />
       </div>
     </aside>
     <main class="main-area">
       <div v-if="tab === 'chat'" class="workspace-header">
         <div class="workspace-title">
-          <div>
+          <div class="workspace-name">
             <h2>{{ project?.name || '工作区' }}</h2>
             <p v-if="project" :title="project.directory">{{ project.directory }}</p>
           </div>
           <button class="btn sm mobile-task-toggle" :aria-expanded="mobileTasks" @click="mobileTasks = !mobileTasks">
-            {{ mobileTasks ? '隐藏任务' : '显示任务' }}
+            <Icon name="tasks" />{{ mobileTasks ? '隐藏任务' : '显示任务' }}
+            <span v-if="pendingApprovals" class="badge attention" :title="pendingApprovals + ' 个待审批'">{{ pendingApprovals }}</span>
+            <span v-else-if="runningTasks" class="badge" :title="runningTasks + ' 个进行中'">{{ runningTasks }}</span>
           </button>
         </div>
-        <div class="route-line" aria-label="会话模型">
+        <div class="route-line" :class="{ flowing: active?.session.status === 'running' }" aria-label="会话模型">
           <template v-for="(route, index) in routes" :key="route.role">
-            <span v-if="index" class="route-arrow" aria-hidden="true">→</span>
-            <button @click="tab = 'routing'" :title="modelLabel(route.model)">
-              <span class="route-role">{{ route.role }}</span><span>{{ modelLabel(route.model) }}</span>
+            <span v-if="index" class="route-rail" aria-hidden="true"></span>
+            <button class="route-node" :class="{ missing: !route.model && catalog, pending: !route.model && !catalog }"
+              @click="tab = 'routing'" :title="modelLabel(route.model)">
+              <i class="route-dot" aria-hidden="true"></i>
+              <span class="route-role">{{ route.role }}</span><span class="route-model">{{ route.model || catalog ? modelLabel(route.model) : '读取中…' }}</span>
             </button>
           </template>
         </div>
@@ -59,38 +125,76 @@
         @cancel="command('/sessions/' + sessionId + '/cancel')" @project="showProject" @session="addSession" @routing="tab = 'routing'" />
       <div v-show="tab === 'models'" class="settings-scroll">
         <ModelManager v-if="catalog" :catalog="catalog" @refresh="refresh(true)" @error="notice" />
+        <div v-else class="settings-sheet" aria-busy="true">
+          <div class="skeleton skeleton-title"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div>
+        </div>
       </div>
       <div v-show="tab === 'routing'" class="settings-scroll">
         <RoutingEditor :value="state.routing" :models="catalog?.models || []" @saved="state.routing = $event"
           @models="tab = 'models'" @error="notice" />
       </div>
+      <div v-if="tab === 'resources'" class="settings-scroll">
+        <ResourceManager :project="project" />
+      </div>
     </main>
-    <TaskPanel v-if="tab === 'chat'" :detail="active" @cancel="command('/tasks/' + $event + '/cancel')"
+    <TaskPanel v-if="tab === 'chat'" :detail="active" @close="mobileTasks = false" @cancel="command('/tasks/' + $event + '/cancel')"
       @approve="(id, value) => command('/sessions/' + sessionId + '/approvals/' + id, { value })" />
   </div>
-  <dialog ref="dialog" class="project-dialog">
-    <div class="dialog-head"><div><h2>添加项目</h2><p>选择要用于 Agent 执行的本地目录。</p></div>
-      <button class="btn icon" type="button" aria-label="关闭" @click="dialog.close()">×</button>
+  <dialog ref="dialog" class="project-dialog" aria-labelledby="project-dialog-title">
+    <div class="dialog-head">
+      <span class="dialog-icon" aria-hidden="true"><Icon name="folder-plus" :size="18" /></span>
+      <div><h2 id="project-dialog-title">添加项目</h2><p>选择要用于 Agent 执行的本地目录。</p></div>
+      <button class="btn icon" type="button" aria-label="关闭" @click="dialog.close()"><Icon name="x" /></button>
     </div>
     <form class="dialog-form" @submit.prevent="addProject">
-      <label class="field"><span>项目目录</span><input v-model="directory" required placeholder="输入绝对路径或浏览下方目录"></label>
-      <div class="browser-head">
-        <button class="btn sm" type="button" :disabled="folderList?.parent == null" @click="browse(folderList.parent)">↑ 上一级</button>
-        <span :title="folderList?.directory">{{ folderList?.directory || '本地位置' }}</span>
-        <button v-if="folderList?.directory" class="btn sm" type="button" @click="directory = folderList.directory">选此目录</button>
-      </div>
-      <div class="directory-list">
-        <button v-for="path in folderList?.entries" :key="path" type="button" :title="path" @click="directory = path; browse(path)">
-          <span class="folder-icon" aria-hidden="true"></span>{{ leaf(path) }}<span aria-hidden="true">›</span>
-        </button>
-        <p v-if="!folderList?.entries.length" class="muted">没有可浏览的子目录</p>
+      <label class="field"><span>项目目录</span><input v-model="directory" required autofocus placeholder="输入绝对路径或浏览下方目录"></label>
+      <div class="folder-browser">
+        <div class="browser-head">
+          <button class="btn icon sm" type="button" title="上一级" aria-label="上一级" :disabled="folderList?.parent == null"
+            @click="browse(folderList.parent)"><Icon name="corner-up" /></button>
+          <span :title="folderList?.directory">{{ folderList?.directory || '本地位置' }}</span>
+          <button v-if="folderList?.directory" class="btn sm" type="button" @click="directory = folderList.directory">
+            <Icon name="check" /> 选此目录
+          </button>
+        </div>
+        <div class="directory-list">
+          <button v-for="path in folderList?.entries" :key="path" type="button" :title="path"
+            :class="{ chosen: directory === path }" @click="directory = path; browse(path)">
+            <Icon name="folder" class="folder-glyph" /><span class="directory-name">{{ leaf(path) }}</span><Icon name="chevron-right" class="directory-go" />
+          </button>
+          <p v-if="!folderList?.entries.length" class="muted">没有可浏览的子目录</p>
+        </div>
       </div>
       <label class="field"><span>项目名称（可选）</span><input v-model="projectName" maxlength="120" placeholder="默认使用目录名称"></label>
+      <p v-if="error" class="form-error" role="alert"><Icon name="alert" />{{ error }}</p>
       <div class="sheet-actions"><button class="btn" type="button" @click="dialog.close()">取消</button><button class="btn primary">添加项目</button></div>
-      <p v-if="error" class="warning-text" role="alert">{{ error }}</p>
     </form>
   </dialog>
-  <div v-if="error" class="error-toast" role="alert">
-    <span>{{ error }}</span><button class="btn icon" aria-label="关闭错误提示" @click="error = ''">×</button>
-  </div>
+  <dialog ref="deleteDialog" class="project-dialog delete-dialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"
+    @cancel="trashBusy ? $event.preventDefault() : undefined">
+    <div class="dialog-head">
+      <span class="dialog-icon" aria-hidden="true"><Icon name="trash" :size="18" /></span>
+      <div>
+        <h2 id="delete-dialog-title">移入回收站</h2>
+        <p id="delete-dialog-description">
+          <template v-if="deleteTarget?.kind === 'projects'">将项目「{{ deleteTarget.name }}」及其所有对话移入回收站。</template>
+          <template v-else>将对话「{{ deleteTarget?.name }}」移入回收站。</template>
+          <template v-if="hasRunningTurns">正在执行的对话会停止。</template>
+        </p>
+      </div>
+    </div>
+    <form class="dialog-form" @submit.prevent="deleteTarget && changeTrash(deleteTarget.kind, deleteTarget.id, false)">
+      <p v-if="error" class="form-error" role="alert"><Icon name="alert" />{{ error }}</p>
+      <div class="sheet-actions">
+        <button class="btn" type="button" autofocus :disabled="trashBusy" @click="deleteDialog.close()">取消</button>
+        <button class="btn stop" :disabled="trashBusy">移入回收站</button>
+      </div>
+    </form>
+  </dialog>
+  <Transition name="toast">
+    <div v-if="error" class="error-toast" role="alert">
+      <Icon name="alert" :size="18" class="toast-icon" />
+      <span>{{ error }}</span><button class="btn icon sm" aria-label="关闭错误提示" @click="error = ''"><Icon name="x" /></button>
+    </div>
+  </Transition>
 </div>

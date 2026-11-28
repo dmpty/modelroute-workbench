@@ -8,11 +8,22 @@ import test from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
+import { Redactor } from '../dist/server/config.js';
 import { createServer } from '../dist/server/http.js';
 
 const piModel = 'pi:fixture:test-model';
 const scriptModel = 'script:fixture-asset:asset';
 const scriptSecret = 'fixture-secret-not-for-web';
+const projectMarker = 'FixtureProjectInstructions';
+
+test('redacts complete stream credentials even when another credential starts at the tail', () => {
+  const redactor = new Redactor();
+  redactor.add(scriptSecret);
+  redactor.add('b-another-fixture-credential');
+  assert.equal(redactor.stream('Result ' + scriptSecret.slice(0, -1)), 'Result ');
+  assert.equal(redactor.stream('Result ' + scriptSecret), 'Result [已隐藏]');
+  assert.equal(redactor.stream('Result ' + scriptSecret + '-an'), 'Result [已隐藏]');
+});
 
 async function until(get, description, timeout = 35000) {
   const expires = Date.now() + timeout;
@@ -45,6 +56,7 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   const configPath = join(base, 'pi-config');
   const scriptPath = join(base, 'fixture-script');
   await Promise.all([projectPath, configPath, scriptPath].map(path => mkdir(path)));
+  await writeFile(join(projectPath, 'AGENTS.md'), 'Follow ' + projectMarker + ' for this project.');
   process.env.PI_CODING_AGENT_DIR = configPath;
   process.env.PI_DEVIN_DEVIN_BIN = join(base, 'no-devin.exe');
   process.env.FIXTURE_PI_API_KEY = 'fixture-provider-key';
@@ -61,12 +73,17 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
       assert.equal(req.url, '/v1/chat/completions');
       assert.equal(req.headers.authorization, 'Bearer fixture-provider-key');
       const prompt = JSON.stringify(data.messages.at(-1));
+      const context = JSON.stringify(data.messages);
       if (prompt.includes('You are a task classifier')) {
+        assert.ok(!context.includes(projectMarker), 'Router uses its isolated directory');
+        assert.equal(data.reasoning_effort, 'low');
         routerCalls++;
         return sendCompletion(reply, { content: prompt.includes('Produce an artifact') ? scriptModel : 'invalid-model' });
       }
+      assert.ok(context.includes(projectMarker), 'Pi received the project AGENTS.md');
       const tools = (data.tools ?? []).map(tool => tool.function.name);
       if (tools.includes('dispatch_tasks')) {
+        assert.equal(data.reasoning_effort, 'high');
         masterCalls++;
         if (prompt.includes('workbench first turn')) {
           return call(reply, 'dispatch_tasks', { tasks: [
@@ -75,7 +92,6 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
           ] });
         }
         if (prompt.includes('workbench recovery turn')) {
-          const context = JSON.stringify(data.messages);
           return sendCompletion(reply, { content: context.includes('workbench first turn') && context.includes('two tasks returned')
             ? 'native context restored' : 'native context missing' });
         }
@@ -85,9 +101,13 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
           ] });
         }
         if (prompt.includes('full file written')) return sendCompletion(reply, { content: 'full permission task returned' });
-        return sendCompletion(reply, { content: prompt.includes('fixture asset saved') && prompt.includes('worker file written')
-          ? 'two tasks returned' : 'worker result missing' });
+        return sendCompletion(reply, {
+          reasoning_content: 'The dispatcher has returned. ' + scriptSecret,
+          content: prompt.includes('fixture asset saved') && prompt.includes('worker file written')
+            ? 'two tasks returned' : 'worker result missing',
+        });
       }
+      assert.equal(data.reasoning_effort, 'medium');
       if (prompt.includes('Write alpha') && tools.includes('write')) {
         writes++;
         return call(reply, 'write', { path: 'alpha.txt', content: 'worker result\n' });
@@ -95,7 +115,7 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
       if (prompt.includes('Write with full permission') && tools.includes('write')) {
         return call(reply, 'write', { path: 'full.txt', content: 'full worker result\n' });
       }
-      if (JSON.stringify(data.messages).includes('Write with full permission')) {
+      if (context.includes('Write with full permission')) {
         return sendCompletion(reply, { content: 'full file written' });
       }
       return sendCompletion(reply, { content: 'worker file written' });
@@ -123,6 +143,7 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
     import { dirname, join } from 'node:path';
     export default async function run(ctx) {
       if (ctx.getCredential('FIXTURE_KEY') !== '${scriptSecret}') throw new Error('Missing fixture credential');
+      if (!ctx.prompt.includes('${projectMarker}') || ctx.taskPrompt !== 'Produce an artifact') throw new Error('Project instructions missing');
       ctx.progress('secret ' + ctx.getCredential('FIXTURE_KEY'), 25);
       const path = '.pi-devin-artifacts/' + ctx.taskId + '/asset.txt';
       const local = join(ctx.projectDir, path);
@@ -161,7 +182,7 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   await unauthorized.body.cancel();
   await api('/models/pi/provider', 'PUT', {
     provider: 'fixture', modelId: 'test-model', name: 'Fixture Pi', baseUrl: fixtureBase, api: 'openai-completions',
-    apiKey: '$FIXTURE_PI_API_KEY', maxTokens: 1024, contextWindow: 16000,
+    apiKey: '$FIXTURE_PI_API_KEY', maxTokens: 1024, contextWindow: 16000, reasoning: true,
   });
   await api('/models/scripts', 'POST', { directory: scriptPath, trusted: true });
   await api('/models/scripts/fixture-asset', 'PUT', { credential: 'FIXTURE_KEY', value: scriptSecret });
@@ -170,8 +191,10 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   assert.equal(catalog.models.find(model => model.id === scriptModel)?.available, true);
   await api('/routing', 'PUT', {
     masterId: piModel, routerId: piModel, defaultWorkerId: piModel,
+    masterThinkingLevel: 'high', routerThinkingLevel: 'low', defaultWorkerThinkingLevel: 'medium',
     rules: [{ description: 'Create artifacts', modelId: scriptModel }],
   });
+  await api('/models/visibility', 'PUT', { id: scriptModel, enabled: false });
   const project = await api('/projects', 'POST', { directory: projectPath });
   const session = await api('/sessions', 'POST', { projectId: project.id });
   const url = '/sessions/' + session.id;
@@ -193,6 +216,9 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
     return detail.session.status === 'idle' ? detail : undefined;
   }, 'Master result');
   assert.equal(done.messages.at(-1).text, 'two tasks returned');
+  assert.equal(done.messages.at(-1).process.thinking, 'The dispatcher has returned. [已隐藏]');
+  assert.ok(done.messages.at(-1).process.activity.some(event => event.title === 'dispatch_tasks'));
+  assert.equal(done.tasks[0].thinkingLevel, 'medium');
   assert.deepEqual(done.tasks.map(task => task.state), ['succeeded', 'succeeded']);
   assert.equal(done.tasks[0].result.files[0], 'alpha.txt');
   assert.ok(done.tasks[0].activity.some(event => event.title === '已使用默认执行模型'));
@@ -225,6 +251,8 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
     return detail.session.status === 'idle' ? detail : undefined;
   }, 'restored Master');
   assert.equal(restored.messages.at(-1).text, 'native context restored');
+  assert.ok(restored.messages[1].process.activity.some(event => event.title === 'dispatch_tasks'));
+  assert.equal(restored.messages.at(-1).process, undefined);
   assert.ok(masterCalls >= 3);
   const invalidMode = await fetch(origin + '/api' + url + '/messages', {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -241,4 +269,17 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
   assert.equal(full.session.approvalMode, 'full');
   assert.equal(full.messages.at(-1).text, 'full permission task returned');
   assert.equal(await readFile(join(projectPath, 'full.txt'), 'utf8'), 'full worker result\n');
+
+  const otherUrl = '/sessions/' + other.id;
+  await api(otherUrl + '/messages', 'POST', { text: 'workbench first turn' });
+  await until(async () => (await api(otherUrl)).approvals[0], 'approval before project deletion');
+  const projectUrl = '/projects/' + project.id;
+  await api(projectUrl, 'DELETE');
+  await api(projectUrl + '/restore', 'POST');
+  const cancelled = await until(async () => {
+    const detail = await api(otherUrl);
+    return detail.session.status === 'idle' ? detail : undefined;
+  }, 'cancelled turn after restoring the project');
+  assert.equal(cancelled.messages.at(-1).status, 'cancelled');
+  assert.deepEqual(cancelled.approvals, []);
 });

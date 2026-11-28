@@ -1,16 +1,20 @@
 <section class="settings-sheet" aria-label="模型管理">
   <div class="sheet-head">
     <div><h1>模型与凭证</h1><p>管理 Devin ACP、Pi 原生提供商和本地脚本。</p></div>
-    <button class="btn" :disabled="working" @click="sync()">更新列表</button>
+    <button class="btn" :disabled="working" @click="sync()"><Icon name="refresh" :class="{ spin: working }" /> 更新列表</button>
   </div>
-  <div v-if="status" class="inline-notice success-text" role="status">{{ status }}</div>
-  <div v-if="catalog.piError" class="inline-notice warning-text" role="alert">{{ catalog.piError }}</div>
-  <div v-if="flow" class="setting-card login-flow" aria-live="polite">
-    <h2>{{ flow.status === 'pending' ? '正在登录' : '登录状态' }}</h2>
-    <p class="muted">{{ flow.message }}</p>
+  <Transition name="fade">
+    <div v-if="status" class="inline-notice success" role="status"><Icon name="check" />{{ status }}</div>
+  </Transition>
+  <div v-if="catalog.piError" class="inline-notice warning" role="alert"><Icon name="warning" />{{ catalog.piError }}</div>
+  <div v-if="flow" class="setting-card login-flow" :class="flow.status" aria-live="polite">
+    <div class="card-heading">
+      <div><h2>{{ flow.status === 'pending' ? '正在登录' : '登录状态' }}</h2><p>{{ flow.message }}</p></div>
+      <Icon v-if="flow.status === 'pending'" name="loader" :size="18" class="spin flow-spinner" />
+    </div>
     <code v-if="flow.code" class="device-code">{{ flow.code }}</code>
-    <a v-if="flow.url" class="btn primary" :href="flow.url" target="_blank" rel="noopener noreferrer">打开授权页面 ↗</a>
-    <form v-if="flow.input" class="inline-actions wrap" @submit.prevent="answer">
+    <a v-if="flow.url" class="btn primary" :href="flow.url" target="_blank" rel="noopener noreferrer">打开授权页面 <Icon name="external" /></a>
+    <form v-if="flow.input" class="inline-actions wrap flow-input" @submit.prevent="answer">
       <label class="field grow">
         <span>{{ flow.input.message }}</span>
         <select v-if="flow.input.options" v-model="authInput" required>
@@ -25,22 +29,58 @@
     <button v-else class="btn quiet sm" @click="dismiss">关闭</button>
   </div>
   <article class="setting-card">
-    <div class="card-heading"><div><h2>Devin ACP</h2><p>{{ catalog.devin.message }}</p></div>
-      <span v-if="catalog.devin.signedIn" class="success-text"><i class="dot live"></i> 已登录</span>
+    <div class="card-heading">
+      <span class="card-icon devin" aria-hidden="true"><Icon name="terminal" :size="18" /></span>
+      <div><h2>Devin ACP</h2><p>{{ catalog.devin.message }}</p></div>
+      <span v-if="catalog.devin.signedIn" class="state-chip ok"><i class="dot live" aria-hidden="true"></i>已登录</span>
+      <span v-else-if="catalog.devin.available" class="state-chip">未登录</span>
+      <span v-else class="state-chip">未安装</span>
     </div>
     <div class="inline-actions wrap">
       <button v-if="catalog.devin.available && !catalog.devin.signedIn" class="btn primary sm"
-        :disabled="working || flow?.status === 'pending'" @click="login('devin')">用 Devin 登录</button>
-      <a v-if="!catalog.devin.available" class="btn sm" href="https://docs.devin.ai/cli/index" target="_blank" rel="noopener noreferrer">安装 Devin CLI ↗</a>
-      <button v-if="catalog.devin.available" class="btn sm" :disabled="working" @click="sync(true)">同步 Devin 模型</button>
+        :disabled="working || flow?.status === 'pending'" @click="login('devin')"><Icon name="login" /> 用 Devin 登录</button>
+      <a v-if="!catalog.devin.available" class="btn sm" href="https://docs.devin.ai/cli/index" target="_blank" rel="noopener noreferrer">安装 Devin CLI <Icon name="external" /></a>
+      <button v-if="catalog.devin.available" class="btn sm" :disabled="working" @click="sync(true)"><Icon name="refresh" /> 同步 Devin 模型</button>
     </div>
     <details v-if="devinModels.length" class="catalog-list">
-      <summary>{{ devinModels.length }} 个可用模型</summary>
-      <ul><li v-for="model in devinModels" :key="model.id"><strong>{{ model.label }}</strong><code>{{ model.modelId }}</code></li></ul>
+      <summary><span>{{ devinModels.length }} 个模型</span><Icon name="chevron-down" :size="14" class="disclosure" /></summary>
+      <ul><li v-for="model in devinModels" :key="model.id" :class="{ off: model.enabled === false }">
+        <strong>{{ model.label }}</strong><code>{{ model.modelId }}</code>
+        <label class="check model-enabled">
+          <input class="switch" type="checkbox" :checked="model.enabled !== false" :disabled="working"
+            :aria-label="'启用 ' + model.label" @change="toggleModel(model, $event)">启用
+        </label>
+      </li></ul>
+    </details>
+    <details v-if="fusionLeads.length" class="catalog-list">
+      <summary><span>配置 Fusion 组合</span><Icon name="chevron-down" :size="14" class="disclosure" /></summary>
+      <form class="nested-form" @submit.prevent="addFusion">
+        <div class="fields two">
+          <label class="field"><span>主模型</span>
+            <select v-model="fusionLead" required @change="fusionId = ''">
+              <option value="" disabled>选择主模型</option>
+              <option v-for="lead in fusionLeads" :key="lead.id" :value="lead.id">{{ lead.label }}</option>
+            </select>
+          </label>
+          <label class="field"><span>副手模型</span>
+            <select v-model="fusionId" required :disabled="!fusionPairs.length">
+              <option value="" disabled>选择副手模型</option>
+              <option v-for="option in fusionPairs" :key="option.id" :value="option.id">{{ option.fusion.sidekickLabel }}</option>
+            </select>
+          </label>
+          <label class="field full"><span>显示名称（可选）</span>
+            <input v-model="fusionName" maxlength="160" :placeholder="chosenFusion?.label ?? '使用 Devin 的模型名称'">
+          </label>
+        </div>
+        <button class="btn sm primary" :disabled="working || !chosenFusion">保存并启用</button>
+      </form>
     </details>
   </article>
   <article class="setting-card">
-    <div class="card-heading"><div><h2>Pi 原生提供商</h2><p>使用 Pi 的 API Key、OAuth 和兼容接口。</p></div></div>
+    <div class="card-heading">
+      <span class="card-icon pi" aria-hidden="true">π</span>
+      <div><h2>Pi 原生提供商</h2><p>使用 Pi 的 API Key、OAuth 和兼容接口。</p></div>
+    </div>
     <div class="fields two">
       <label class="field"><span>提供商</span>
         <select v-model="provider" aria-label="Pi 提供商">
@@ -55,27 +95,32 @@
           <span>API Key</span>
           <input v-model="key" type="password" autocomplete="off" :placeholder="chosen.configured ? '输入新凭证' : '输入凭证'" required>
         </label>
-        <button class="btn sm" :disabled="working || !key.trim()">保存凭证</button>
+        <button class="btn" :disabled="working || !key.trim()">保存凭证</button>
       </form>
     </div>
     <div v-if="chosen" class="inline-actions wrap">
-      <button v-if="chosen.oauth" class="btn sm" :disabled="working || flow?.status === 'pending'" @click="login(chosen.id)">Pi OAuth 登录</button>
-      <button v-if="chosen.configured" class="btn quiet sm" :disabled="working" @click="saveKey(true)">清除本地凭证</button>
+      <span v-if="chosen.configured" class="state-chip ok"><Icon name="check" :size="13" />已配置</span>
+      <button v-if="chosen.oauth" class="btn sm" :disabled="working || flow?.status === 'pending'" @click="login(chosen.id)"><Icon name="login" /> Pi OAuth 登录</button>
+      <button v-if="chosen.configured" class="btn quiet sm danger" :disabled="working" @click="saveKey(true)"><Icon name="trash" /> 清除本地凭证</button>
     </div>
     <details v-if="chosen" class="catalog-list">
-      <summary>查看 {{ chosen.label }} 模型</summary>
+      <summary><span>查看 {{ chosen.label }} 模型</span><Icon name="chevron-down" :size="14" class="disclosure" /></summary>
       <div class="filters">
-        <input v-model="filter" placeholder="按名称或模型 ID 过滤" aria-label="过滤模型">
+        <label class="search-field"><Icon name="search" :size="14" /><input v-model="filter" placeholder="按名称或模型 ID 过滤" aria-label="过滤模型"></label>
         <label class="check"><input v-model="showUnavailable" type="checkbox">显示不可用模型</label>
       </div>
       <p v-if="!nativeModels.length" class="muted">暂无匹配的可用模型。</p>
-      <ul><li v-for="model in nativeModels" :key="model.id">
+      <ul><li v-for="model in nativeModels" :key="model.id" :class="{ off: model.enabled === false || !model.available }">
         <strong>{{ model.label }}</strong><code>{{ model.modelId }}</code>
-        <span v-if="!model.available" class="muted">未配置</span>
+        <span v-if="!model.available" class="state-chip">未配置</span>
+        <label class="check model-enabled">
+          <input class="switch" type="checkbox" :checked="model.enabled !== false" :disabled="working"
+            :aria-label="'启用 ' + model.label" @change="toggleModel(model, $event)">启用
+        </label>
       </li></ul>
     </details>
     <details class="catalog-list">
-      <summary>添加或更新自定义提供商</summary>
+      <summary><span>添加或更新自定义提供商</span><Icon name="chevron-down" :size="14" class="disclosure" /></summary>
       <form class="nested-form" @submit.prevent="saveProvider">
         <button type="button" class="btn sm" @click="arkPreset">填入火山方舟接口</button>
         <div class="fields two">
@@ -100,9 +145,13 @@
     </details>
   </article>
   <article class="setting-card">
-    <div class="card-heading"><div><h2>脚本扩展</h2><p>脚本模型可以生成素材或调用专用 API。</p></div></div>
+    <div class="card-heading">
+      <span class="card-icon script" aria-hidden="true"><Icon name="image" :size="18" /></span>
+      <div><h2>脚本扩展</h2><p>脚本模型可以生成素材或调用专用 API。</p></div>
+    </div>
     <details v-for="script in catalog.scripts" :key="script.id" class="catalog-list">
-      <summary>{{ script.name }}<span :class="script.enabled ? 'success-text' : 'muted'">{{ script.enabled ? '已启用' : '已停用' }}</span></summary>
+      <summary><span>{{ script.name }}</span><span class="state-chip" :class="{ ok: script.enabled }">{{ script.enabled ? '已启用' : '已停用' }}</span>
+        <Icon name="chevron-down" :size="14" class="disclosure" /></summary>
       <div class="nested-form">
         <button class="btn sm" :disabled="working" @click="setScript(script.id, { enabled: !script.enabled }, script.enabled ? '脚本已停用。' : '脚本已启用。')">
           {{ script.enabled ? '停用扩展' : '启用扩展' }}
@@ -113,24 +162,31 @@
             <input v-model="credentials[script.id + ':' + item.name]" type="password" autocomplete="off"
               :placeholder="item.configured ? '已配置' : '请输入凭证'" required>
           </label>
-          <button class="btn sm" :disabled="working">保存凭证</button>
-          <button v-if="item.configured" type="button" class="btn quiet sm" :disabled="working"
+          <button class="btn" :disabled="working">保存凭证</button>
+          <button v-if="item.configured" type="button" class="btn quiet danger" :disabled="working"
             @click="saveScriptKey(script.id, item.name, true)">清除本地凭证</button>
         </form>
         <div v-for="model in script.models" :key="model.id" class="script-model">
-          <strong>{{ model.label }}</strong><small>{{ model.description }}</small>
+          <div class="script-model-head">
+            <div><strong>{{ model.label }}</strong><small>{{ model.description }}</small></div>
+            <label v-if="scriptModels.has(script.id + ':' + model.id)" class="check model-enabled">
+              <input class="switch" type="checkbox" :checked="scriptModels.get(script.id + ':' + model.id)?.enabled !== false"
+                :disabled="working" :aria-label="'启用 ' + model.label"
+                @change="toggleModel(scriptModels.get(script.id + ':' + model.id), $event)">启用
+            </label>
+          </div>
           <form v-if="model.configurable" class="credential-form" @submit.prevent="saveRemoteModel(script.id, model.id)">
             <label class="field grow"><span>远端模型 ID</span>
               <input :value="modelInputs[script.id + ':' + model.id] ?? model.remoteModel ?? ''"
                 @input="modelInputs[script.id + ':' + model.id] = $event.target.value" placeholder="模型 ID 或推理接入点 ID">
             </label>
-            <button class="btn sm" :disabled="working">保存模型 ID</button>
+            <button class="btn" :disabled="working">保存模型 ID</button>
           </form>
         </div>
       </div>
     </details>
     <details class="catalog-list">
-      <summary>加载本地扩展</summary>
+      <summary><span>加载本地扩展</span><Icon name="chevron-down" :size="14" class="disclosure" /></summary>
       <form class="nested-form" @submit.prevent="installScript">
         <label class="field"><span>扩展目录</span><input v-model="scriptDirectory" required placeholder="包含 manifest.json 的绝对路径"></label>
         <label class="check"><input v-model="trusted" type="checkbox" required>我信任此目录中的 Node.js 脚本</label>

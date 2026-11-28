@@ -59,6 +59,9 @@ export class PiAgent implements Agent {
             output += delta.delta;
             hooks.text(delta.delta);
           }
+          if (delta?.type === 'thinking_delta' && typeof delta.delta === 'string') {
+            hooks.thinking?.(delta.delta);
+          }
           break;
         }
         case 'message_end':
@@ -102,6 +105,13 @@ export class PiAgent implements Agent {
       if (state?.model?.id !== model.modelId || state.model.provider !== model.provider) {
         throw new Error('Pi 未选择指定模型 ' + model.label + '。检查提供商凭证及模型 ID。');
       }
+      if (request.thinkingLevel !== undefined && state.thinkingLevel !== request.thinkingLevel) {
+        await rpc.call('set_thinking_level', { level: request.thinkingLevel });
+        if ((await rpc.call('get_state'))?.thinkingLevel !== request.thinkingLevel) {
+          throw new Error('Pi 当前模型不支持此思考强度。');
+        }
+      }
+      signal.throwIfAborted();
       if (role !== 'router') hooks.handle(id);
       const data = await rpc.call('prompt', {
         message: request.prompt + attachmentNote(request.attachments, role === 'worker'),

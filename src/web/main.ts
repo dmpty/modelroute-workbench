@@ -1,27 +1,33 @@
-import { computed, createApp, defineComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import type { ApprovalMode, Attachment, Model, ModelSettings, Project, Routing, Session, SessionDetail } from '../shared/types.js';
-import { attachmentLimit, totalAttachmentLimit } from '../shared/types.js';
+import { computed, createApp, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import type { ApprovalMode, Attachment, Model, ModelSettings, Project, Routing, Session, SessionDetail, TrashProject } from '../shared/types.js';
+import { attachmentLimit, busyTaskStates, totalAttachmentLimit } from '../shared/types.js';
 import { providerNames, request, submit } from './api.js';
 import Chat from './chat.js';
+import Icon from './icons.js';
 import ModelManager from './models.js';
+import ResourceManager from './resources.js';
 import RoutingEditor from './routing.js';
 import TaskPanel from './task-panel.js';
+import { ThemeSwitch } from './theme.js';
 import template from './workbench.html?raw';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import './style.css';
 
-type Tab = 'chat' | 'models' | 'routing';
+type Tab = 'chat' | 'models' | 'routing' | 'resources';
+type TrashKind = 'projects' | 'sessions';
 interface State { projects: Project[]; sessions: Session[]; routing: Routing }
 interface DirectoryList { directory: string; parent: string | null; entries: string[] }
 
 const tabs = [
-  { id: 'chat', label: '对话' }, { id: 'models', label: '模型' }, { id: 'routing', label: '路由' },
+  { id: 'chat', label: '对话', icon: 'chat' }, { id: 'models', label: '模型', icon: 'cpu' },
+  { id: 'routing', label: '路由', icon: 'route' }, { id: 'resources', label: '资源', icon: 'layers' },
 ] as const;
 const blank = { masterId: '', routerId: '', defaultWorkerId: '', rules: [] };
 const leaf = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || path;
 
 createApp(defineComponent({
   template,
-  components: { Chat, ModelManager, RoutingEditor, TaskPanel },
+  components: { Chat, Icon, ModelManager, ResourceManager, RoutingEditor, TaskPanel, ThemeSwitch },
   setup() {
     const state = ref<State>({ projects: [], sessions: [], routing: blank });
     const catalog = ref<ModelSettings>();
@@ -39,11 +45,20 @@ createApp(defineComponent({
     const projectName = ref('');
     const folderList = ref<DirectoryList>();
     const dialog = ref<HTMLDialogElement>();
+    const deleteDialog = ref<HTMLDialogElement>();
+    const deleteTarget = ref<{ kind: TrashKind; id: string; name: string }>();
+    const trashOpen = ref(false);
+    const trashGroups = ref<TrashProject[]>();
+    const trashProjectId = ref('');
+    const trashLink = ref<HTMLButtonElement>();
+    const trashBack = ref<HTMLButtonElement>();
+    const trashBusy = ref(false);
     const mobileTasks = ref(false);
+    const navOpen = ref(false);
     let ws: WebSocket | undefined;
     let nextRefresh: number | undefined;
     let reconnect: number | undefined;
-    let refreshInProgress = false;
+    let refreshPromise: Promise<void> | undefined;
     let refreshAgain = false;
     let refreshModels = false;
     let stopped = false;
@@ -51,6 +66,16 @@ createApp(defineComponent({
     const models = computed(() => catalog.value?.models ?? []);
     const project = computed(() => state.value.projects.find(item => item.id === projectId.value));
     const sessions = computed(() => state.value.sessions.filter(item => item.projectId === projectId.value));
+    const trashProject = computed(() => trashGroups.value?.find(group => group.project.id === trashProjectId.value));
+    const sidebarProjects = computed(() => trashOpen.value
+      ? (trashGroups.value ?? []) : state.value.projects.map(project => ({ project, trashed: false })));
+    const sidebarProjectId = computed(() => trashOpen.value ? trashProjectId.value : projectId.value);
+    const sidebarSessions = computed(() => trashOpen.value ? (trashProject.value?.sessions ?? []) : sessions.value);
+    const hasRunningTurns = computed(() => {
+      const target = deleteTarget.value;
+      return target && state.value.sessions.some(item => item.status === 'running'
+        && (target.kind === 'projects' ? item.projectId === target.id : item.id === target.id));
+    });
     const active = computed(() => detail.value?.session.id === sessionId.value ? detail.value : undefined);
     const approvalDrafts = reactive<Record<string, ApprovalMode>>({});
     const approvalMode = computed({
@@ -66,6 +91,8 @@ createApp(defineComponent({
       { role: 'Router', model: selected(state.value.routing.routerId) },
       { role: 'Worker', model: selected(state.value.routing.defaultWorkerId) },
     ]);
+    const pendingApprovals = computed(() => active.value?.approvals.length ?? 0);
+    const runningTasks = computed(() => active.value?.tasks.filter(task => busyTaskStates.includes(task.state)).length ?? 0);
     const modelLabel = (model: Model | undefined) => model ? providerNames[model.kind] + ' · ' + model.label : '待配置';
     const notice = (reason: unknown) => { error.value = reason instanceof Error ? reason.message : String(reason); };
 
@@ -76,29 +103,43 @@ createApp(defineComponent({
       if (sessionId.value === selectedId) detail.value = current;
     }
 
-    async function refresh(includeModels = false) {
+    function refresh(includeModels = false) {
       refreshModels ||= includeModels;
-      if (refreshInProgress) { refreshAgain = true; return; }
-      refreshInProgress = true;
+      if (refreshPromise) { refreshAgain = true; return refreshPromise; }
+      refreshPromise = refreshState();
+      return refreshPromise;
+    }
+
+    async function refreshState() {
       try {
         do {
           refreshAgain = false;
           const fetchModels = refreshModels;
           refreshModels = false;
-          const [next, nextCatalog] = await Promise.all([
-            request<State>('/state'),
-            fetchModels ? request<ModelSettings>('/models') : undefined,
-          ]);
-          state.value = next;
-          if (nextCatalog) catalog.value = nextCatalog;
-          if (!next.projects.some(item => item.id === projectId.value)) projectId.value = next.projects[0]?.id ?? '';
-          if (!next.sessions.some(item => item.id === sessionId.value && item.projectId === projectId.value)) {
-            sessionId.value = sessions.value[0]?.id ?? '';
-          }
-          await reloadDetail();
+          try {
+            const [next, nextCatalog, nextTrash] = await Promise.all([
+              request<State>('/state'),
+              fetchModels ? request<ModelSettings>('/models') : undefined,
+              trashOpen.value ? request<TrashProject[]>('/trash') : undefined,
+            ]);
+            state.value = next;
+            if (nextCatalog) catalog.value = nextCatalog;
+            if (nextTrash && trashOpen.value) {
+              trashGroups.value = nextTrash;
+              if (!trashProject.value) trashProjectId.value = nextTrash[0]?.project.id ?? '';
+            }
+            const nextProject = next.projects.find(item => item.id === projectId.value) ?? next.projects[0];
+            const nextProjectId = nextProject?.id ?? '';
+            const nextSessionId = (next.sessions.find(item => item.id === sessionId.value && item.projectId === nextProjectId)
+              ?? next.sessions.find(item => item.projectId === nextProjectId))?.id ?? '';
+            if (nextProjectId !== projectId.value || nextSessionId !== sessionId.value) {
+              projectId.value = nextProjectId;
+              selectSession(nextSessionId);
+            }
+            await reloadDetail();
+          } catch (reason) { if (!refreshAgain) notice(reason); }
         } while (refreshAgain && !stopped);
-      } catch (reason) { notice(reason); }
-      finally { refreshInProgress = false; }
+      } finally { refreshPromise = undefined; }
     }
 
     function connect() {
@@ -119,26 +160,77 @@ createApp(defineComponent({
         if (!stopped) reconnect = window.setTimeout(connect, 1600);
       };
     }
-    onMounted(() => { void refresh(true); connect(); });
-    onBeforeUnmount(() => { stopped = true; clearTimeout(nextRefresh); clearTimeout(reconnect); ws?.close(); });
+    const closeDrawers = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || dialog.value?.open || deleteDialog.value?.open) return;
+      navOpen.value = false;
+      mobileTasks.value = false;
+    };
+    onMounted(() => { void refresh(true); connect(); window.addEventListener('keydown', closeDrawers); });
+    onBeforeUnmount(() => {
+      stopped = true; clearTimeout(nextRefresh); clearTimeout(reconnect); ws?.close();
+      window.removeEventListener('keydown', closeDrawers);
+    });
 
     function storeSelection() {
       localStorage.setItem('pi-devin.project', projectId.value);
       localStorage.setItem('pi-devin.session', sessionId.value);
     }
-    function openSession(id: string) {
+    function selectSession(id: string) {
       sessionId.value = id;
       detail.value = undefined;
       attachments.value = [];
       text.value = '';
-      tab.value = 'chat';
       storeSelection();
+    }
+    function openSession(id: string, showChat = true) {
+      selectSession(id);
+      if (showChat) tab.value = 'chat';
       void reloadDetail().catch(notice);
     }
     function openProject(id: string) {
-      if (id === projectId.value) return;
+      const showChat = tab.value !== 'resources';
+      if (id === projectId.value) {
+        if (showChat) tab.value = 'chat';
+        return;
+      }
       projectId.value = id;
-      openSession(sessions.value[0]?.id ?? '');
+      openSession(sessions.value[0]?.id ?? '', showChat);
+    }
+    function selectSidebarProject(id: string) {
+      if (trashOpen.value) { trashProjectId.value = id; return; }
+      openProject(id);
+      navOpen.value = false;
+    }
+    function showTrash() {
+      trashOpen.value = true;
+      void refresh();
+      void nextTick(() => trashBack.value?.focus());
+    }
+    function hideTrash() {
+      trashOpen.value = false;
+      void nextTick(() => trashLink.value?.focus());
+    }
+    function confirmDelete(kind: TrashKind, id: string, name: string) {
+      error.value = '';
+      deleteTarget.value = { kind, id, name };
+      deleteDialog.value?.showModal();
+    }
+    async function changeTrash(kind: TrashKind, id: string, restore: boolean) {
+      if (trashBusy.value) return;
+      trashBusy.value = true;
+      error.value = '';
+      try {
+        const path = '/' + kind + '/' + id;
+        if (restore) await submit(path + '/restore', 'POST');
+        else {
+          await submit(path, 'DELETE');
+          deleteDialog.value?.close();
+        }
+        await refresh();
+        await nextTick();
+        (restore ? trashBack.value : trashLink.value)?.focus();
+      } catch (reason) { notice(reason); }
+      finally { trashBusy.value = false; }
     }
     async function browse(path = '') {
       try { folderList.value = await request('/directories?path=' + encodeURIComponent(path)); }
@@ -156,7 +248,7 @@ createApp(defineComponent({
         dialog.value?.close();
         await refresh();
         if (projectId.value !== added.id) openProject(added.id);
-        else tab.value = 'chat';
+        else if (tab.value !== 'resources') tab.value = 'chat';
       } catch (reason) { notice(reason); }
     }
     async function addSession() {
@@ -212,10 +304,13 @@ createApp(defineComponent({
     }
 
     return {
-      state, catalog, active, tab, tabs, project, sessions, routes, ready, error, connection, mobileTasks,
-      projectId, sessionId, selected, modelLabel, attachments, text, sending, uploading, approvalMode,
+      state, catalog, active, tab, tabs, project, routes, ready, error, connection, mobileTasks, navOpen,
+      pendingApprovals, runningTasks,
+      sessionId, modelLabel, attachments, text, sending, uploading, approvalMode,
       dialog, directory, projectName, folderList, browse, leaf, notice, refresh, showProject, addProject,
-      openProject, openSession, addSession, upload, send, command,
+      selectSidebarProject, openSession, addSession, upload, send, command,
+      trashOpen, trashGroups, trashProject, trashLink, trashBack, trashBusy, showTrash, hideTrash,
+      sidebarProjects, sidebarProjectId, sidebarSessions, deleteDialog, deleteTarget, hasRunningTurns, confirmDelete, changeTrash,
     };
   },
 })).mount('#app');

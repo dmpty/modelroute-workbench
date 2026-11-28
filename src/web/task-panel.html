@@ -1,79 +1,85 @@
 <aside class="task-pane" aria-label="任务">
   <div class="pane-head">
     <h2>任务</h2>
-    <span v-if="active" class="active-count"><i class="dot live"></i>{{ active }} 个进行中</span>
+    <div class="pane-meta">
+      <span v-if="detail?.approvals.length" class="count-pill attention"><Icon name="shield" :size="13" />{{ detail.approvals.length }} 待审批</span>
+      <span v-if="active" class="active-count"><i class="dot live" aria-hidden="true"></i>{{ active }} 个进行中</span>
+    </div>
+    <button class="btn icon sm pane-close" type="button" aria-label="关闭任务面板" @click="$emit('close')"><Icon name="x" /></button>
   </div>
   <div class="task-scroll">
-    <article v-for="approval in detail?.approvals" :key="approval.id" class="approval-card" aria-live="polite">
-      <div class="approval-label">等待审批</div>
-      <strong>{{ approval.title }}</strong>
-      <pre v-if="approval.detail">{{ approval.detail }}</pre>
-      <form v-if="approval.type === 'input'" class="approval-input" @submit.prevent="$emit('approve', approval.id, values[approval.id] || '')">
-        <input v-model="values[approval.id]" :aria-label="approval.title">
-        <button class="btn primary sm">提交</button>
-        <button type="button" class="btn sm" @click="$emit('approve', approval.id, null)">取消</button>
-      </form>
-      <div v-else class="inline-actions wrap">
-        <button v-for="option in approval.options" :key="option.value" class="btn sm"
-          @click="$emit('approve', approval.id, option.value)">{{ option.label }}</button>
-      </div>
-    </article>
-    <div v-if="!tasks.length && !detail?.approvals.length" class="task-empty">
-      <span class="task-empty-icon" aria-hidden="true">☷</span>
-      <p>暂无任务</p>
-      <span>主模型分发工作后，进度和结果会出现在这里。</span>
-    </div>
-    <details v-for="task in tasks" :key="task.id" class="task-card" :open="busyTaskStates.includes(task.state)">
-      <summary>
-        <span class="dot" :class="task.state"></span>
-        <div class="task-heading">
-          <strong>{{ task.title }}</strong>
-          <span>{{ task.model ? providerNames[task.model.kind] + ' · ' + task.model.label : '待分配' }}</span>
-        </div>
-        <span class="status-tag" :class="task.state">{{ labels[task.state] }}</span>
-      </summary>
-      <div class="task-body">
-        <MarkdownReply class="task-prompt" :text="task.prompt" :session-id="task.sessionId" />
-        <dl v-if="task.dependsOn.length || task.writes !== undefined" class="task-data">
-          <template v-if="task.dependsOn.length"><dt>依赖</dt><dd>{{ task.dependsOn.join('、') }}</dd></template>
-          <template v-if="task.writes !== undefined"><dt>写入</dt><dd>{{ task.writes.join('、') || '只读' }}</dd></template>
-        </dl>
-        <p v-if="task.current" class="muted">{{ task.current }}</p>
-        <progress v-if="task.percent != null" :value="task.percent" max="100" :aria-label="task.title + '的进度'"></progress>
-        <MarkdownReply v-if="task.result" :text="task.result.summary" :session-id="task.sessionId" />
-        <p v-if="task.result?.error" class="warning-text break">{{ task.result.error }}</p>
-        <ul v-if="task.result?.files.length" class="file-list">
-          <li v-for="file in task.result.files" :key="file"><code>{{ file }}</code></li>
-        </ul>
-        <div v-if="task.result?.artifacts.length" class="artifacts">
-          <div v-for="(file, index) in task.result.artifacts" :key="file.path" class="artifact">
-            <img v-if="file.kind === 'image'" :src="artifactUrl(task.id, index) + '?preview=1'" :alt="file.name" loading="lazy">
-            <video v-else-if="file.kind === 'video'" :src="artifactUrl(task.id, index) + '?preview=1'" controls preload="none"></video>
-            <a :href="artifactUrl(task.id, index)" download>{{ file.name }} <span aria-hidden="true">↓</span></a>
+    <TransitionGroup name="card" tag="div" class="approval-list">
+      <article v-for="approval in detail?.approvals" :key="approval.id" class="approval-card" aria-live="polite">
+        <div class="approval-label"><Icon name="shield" :size="14" />等待审批</div>
+        <strong>{{ approval.title }}</strong>
+        <pre v-if="approval.detail">{{ approval.detail }}</pre>
+        <form v-if="approval.type === 'input'" class="approval-input" @submit.prevent="$emit('approve', approval.id, values[approval.id] || '')">
+          <input v-model="values[approval.id]" :aria-label="approval.title" placeholder="输入回复">
+          <div class="inline-actions">
+            <button class="btn primary sm">提交</button>
+            <button type="button" class="btn quiet sm" @click="$emit('approve', approval.id, null)">取消</button>
           </div>
+        </form>
+        <div v-else class="inline-actions wrap">
+          <button v-for="option in approval.options" :key="option.value" class="btn sm" :class="tone(option)"
+            @click="$emit('approve', approval.id, option.value)">{{ option.label }}</button>
         </div>
-        <details v-if="task.activity.length" class="tool-log">
-          <summary>工具与进度 <span>{{ task.activity.length }}</span></summary>
-          <ol>
-            <li v-for="(event, index) in task.activity" :key="index">
-              <time>{{ clock(event.at) }}</time><div :class="{ 'warning-text': event.kind === 'warning' }">
-                {{ event.title }}<MarkdownReply v-if="event.detail" class="activity-detail" :text="event.detail" :session-id="task.sessionId" />
+      </article>
+    </TransitionGroup>
+    <div v-if="!tasks.length && !detail?.approvals.length" class="task-empty">
+      <span class="task-empty-icon" aria-hidden="true"><Icon name="tasks" :size="22" /></span>
+      <p>暂无任务</p>
+      <span>主模型分发工作后，任务状态和结果会出现在这里。</span>
+    </div>
+    <TransitionGroup v-if="tasks.length" name="card" tag="ol" class="task-list">
+      <li v-for="task in tasks" :key="task.id" class="task-item" :class="task.state">
+        <span class="task-node" :class="task.state" aria-hidden="true"><Icon :name="stateIcons[task.state]" :size="18" /></span>
+        <details class="task-card" :class="task.state" :open="busyTaskStates.includes(task.state)">
+          <summary>
+            <div class="task-heading">
+              <strong>{{ task.title }}</strong>
+              <span>{{ task.model ? providerNames[task.model.kind] + ' · ' + task.model.label : '待分配' }}{{ task.thinkingLevel ? ' · 思考 ' + (thinkingLabels[task.thinkingLevel] ?? task.thinkingLevel) : '' }}</span>
+            </div>
+            <span class="status-tag" :class="task.state">{{ labels[task.state] }}</span>
+            <Icon name="chevron-down" :size="14" class="disclosure" />
+          </summary>
+          <div class="task-body">
+            <MarkdownReply class="task-prompt" :text="task.prompt" :session-id="task.sessionId" />
+            <dl v-if="task.dependsOn.length || task.writes !== undefined" class="task-data">
+              <template v-if="task.dependsOn.length"><dt>依赖</dt><dd>{{ task.dependsOn.join('、') }}</dd></template>
+              <template v-if="task.writes !== undefined"><dt>写入</dt><dd>{{ task.writes.join('、') || '只读' }}</dd></template>
+            </dl>
+            <p v-if="task.current" class="task-current">
+              <Icon v-if="busyTaskStates.includes(task.state)" name="loader" :size="13" class="spin" />{{ task.current }}
+            </p>
+            <MarkdownReply v-if="task.result" class="task-result" :text="task.result.summary" :session-id="task.sessionId" />
+            <p v-if="task.result?.error" class="task-error break"><Icon name="alert" :size="14" />{{ task.result.error }}</p>
+            <ul v-if="task.result?.files.length" class="file-list">
+              <li v-for="file in task.result.files" :key="file"><Icon name="file" :size="13" /><code>{{ file }}</code></li>
+            </ul>
+            <div v-if="task.result?.artifacts.length" class="artifacts">
+              <div v-for="(file, index) in task.result.artifacts" :key="file.path" class="artifact">
+                <img v-if="file.kind === 'image'" :src="artifactUrl(task.id, index) + '?preview=1'" :alt="file.name" loading="lazy">
+                <video v-else-if="file.kind === 'video'" :src="artifactUrl(task.id, index) + '?preview=1'" controls preload="none"></video>
+                <a :href="artifactUrl(task.id, index)" download><Icon :name="file.kind === 'image' ? 'image' : 'file'" :size="13" />
+                  <span>{{ file.name }}</span><Icon name="download" :size="13" class="artifact-download" /></a>
               </div>
-            </li>
-          </ol>
+            </div>
+            <details v-if="task.activity.length" class="tool-log">
+              <summary><Icon name="wrench" :size="13" />任务活动 <span class="count">{{ task.activity.length }}</span><Icon name="chevron-down" :size="13" class="disclosure" /></summary>
+              <ol class="activity-list">
+                <li v-for="(event, index) in task.activity" :key="index" :class="event.kind">
+                  <time>{{ clock(event.at) }}</time><div :class="{ 'warning-text': event.kind === 'warning' }">
+                    {{ event.title }}<MarkdownReply v-if="event.detail" class="activity-detail" :text="event.detail" :session-id="task.sessionId" />
+                  </div>
+                </li>
+              </ol>
+            </details>
+            <button v-if="busyTaskStates.includes(task.state) && task.state !== 'cancelling'" class="btn stop sm task-cancel"
+              @click="$emit('cancel', task.id)"><Icon name="stop" :size="13" /> 取消任务</button>
+          </div>
         </details>
-        <button v-if="busyTaskStates.includes(task.state) && task.state !== 'cancelling'" class="btn stop sm"
-          @click="$emit('cancel', task.id)">取消任务</button>
-      </div>
-    </details>
-    <details v-if="detail?.activity.length" class="tool-log master-log">
-      <summary>主模型活动 <span>{{ detail.activity.length }}</span></summary>
-      <ol>
-        <li v-for="(event, index) in detail.activity" :key="index">
-          <time>{{ clock(event.at) }}</time><div>{{ event.title }}<MarkdownReply v-if="event.detail"
-            class="activity-detail" :text="event.detail" :session-id="detail.session.id" /></div>
-        </li>
-      </ol>
-    </details>
+      </li>
+    </TransitionGroup>
   </div>
 </aside>

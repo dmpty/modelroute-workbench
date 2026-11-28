@@ -1,6 +1,8 @@
 import { computed, defineComponent, onBeforeUnmount, reactive, ref, watch, type PropType } from 'vue';
-import type { AuthFlow, ModelSettings } from '../shared/types.js';
+import type { AuthFlow, Model, ModelSettings } from '../shared/types.js';
+import { filterModels } from '../shared/model-options.js';
 import { request, submit } from './api.js';
+import Icon from './icons.js';
 import template from './models.html?raw';
 
 const apiTypes = [
@@ -12,6 +14,7 @@ const apiTypes = [
 
 export default defineComponent({
   template,
+  components: { Icon },
   props: { catalog: { type: Object as PropType<ModelSettings>, required: true } },
   emits: ['refresh', 'error'],
   setup(props, { emit }) {
@@ -25,6 +28,9 @@ export default defineComponent({
     const authInput = ref('');
     const scriptDirectory = ref('');
     const trusted = ref(false);
+    const fusionLead = ref('');
+    const fusionId = ref('');
+    const fusionName = ref('');
     const credentials = reactive<Record<string, string>>({});
     const modelInputs = reactive<Record<string, string>>({});
     const draft = reactive({
@@ -40,11 +46,22 @@ export default defineComponent({
     }, { immediate: true });
     watch(provider, () => { key.value = ''; filter.value = ''; });
     const chosen = computed(() => props.catalog.providers.find(item => item.id === provider.value));
-    const devinModels = computed(() => props.catalog.models.filter(model => model.kind === 'devin'));
+    const devinModels = computed(() => filterModels(props.catalog.models.filter(model =>
+      model.kind === 'devin' && (!model.fusion || model.fusionConfigured)), ''));
+    const fusionOptions = computed(() => props.catalog.models.filter(model => model.fusion));
+    const fusionLeads = computed(() => [...new Map(fusionOptions.value.map(model =>
+      [model.fusion!.leadId, { id: model.fusion!.leadId, label: model.fusion!.leadLabel }])).values()]
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true })));
+    const fusionPairs = computed(() => fusionOptions.value.filter(model => model.fusion?.leadId === fusionLead.value)
+      .sort((a, b) => a.fusion!.sidekickLabel.localeCompare(b.fusion!.sidekickLabel)));
+    const chosenFusion = computed(() => fusionPairs.value.find(model => model.id === fusionId.value));
+    watch(fusionId, () => { fusionName.value = chosenFusion.value?.fusionConfigured ? chosenFusion.value.label : ''; });
+    const scriptModels = computed(() => new Map(props.catalog.models.filter(model => model.kind === 'script')
+      .map(model => [model.provider + ':' + model.modelId, model])));
     const nativeModels = computed(() => {
       const query = filter.value.trim().toLowerCase();
-      return props.catalog.models.filter(model => model.kind === 'pi' && model.provider === provider.value
-        && (showUnavailable.value || model.available) && (model.modelId + ' ' + model.label).toLowerCase().includes(query));
+      return filterModels(props.catalog.models.filter(model => model.kind === 'pi' && model.provider === provider.value
+        && (showUnavailable.value || model.available)), query);
     });
 
     async function action(work: () => Promise<unknown>, message = '') {
@@ -57,6 +74,19 @@ export default defineComponent({
       finally { working.value = false; }
     }
     const reload = () => emit('refresh');
+    const toggleModel = (model: Model | undefined, event: Event) => action(async () => {
+      if (!model || !(event.target instanceof HTMLInputElement)) return;
+      const checkbox = event.target;
+      try { await submit('/models/visibility', 'PUT', { id: model.id, enabled: checkbox.checked }); }
+      catch (error) { checkbox.checked = model.enabled !== false; throw error; }
+      reload();
+    });
+    const addFusion = () => action(async () => {
+      if (!chosenFusion.value) return;
+      await submit('/models/devin/fusion', 'PUT', { id: chosenFusion.value.id, name: fusionName.value });
+      fusionId.value = '';
+      reload();
+    }, 'Fusion 已加入模型列表。');
     const saveKey = (remove = false) => action(async () => {
       await submit('/models/pi/key', 'PUT', { provider: provider.value, key: remove ? '' : key.value });
       key.value = '';
@@ -122,6 +152,7 @@ export default defineComponent({
     onBeforeUnmount(() => window.clearTimeout(timer));
     return {
       working, status, provider, chosen, key, filter, showUnavailable, nativeModels, devinModels,
+      scriptModels, fusionLead, fusionId, fusionName, fusionLeads, fusionPairs, chosenFusion, addFusion, toggleModel,
       draft, apiTypes, scriptDirectory, trusted, credentials, modelInputs, flow, authInput, login, answer, cancelLogin, dismiss,
       saveKey, saveProvider, installScript, setScript, saveScriptKey, saveRemoteModel, sync, arkPreset,
     };

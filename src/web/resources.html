@@ -1,0 +1,75 @@
+<section class="settings-sheet" aria-labelledby="resource-title">
+  <div class="sheet-head">
+    <div class="resource-title">
+      <h1 id="resource-title">Skills 与 MCP</h1>
+      <p v-if="project"><Icon name="folder" :size="14" />{{ project.name }}</p>
+    </div>
+    <button v-if="project" class="btn sm" type="button" :disabled="loading" @click="load">
+      <Icon name="refresh" :class="{ spin: loading }" />{{ loading ? '读取中…' : '刷新清单' }}
+    </button>
+  </div>
+  <p v-if="!project" class="setting-card empty-note"><Icon name="folder" />从侧栏选择一个项目即可查看资源。</p>
+  <div v-else-if="loading && !runtimes.length" class="resource-columns" role="status" aria-label="正在读取资源清单…">
+    <div class="skeleton skeleton-card tall"></div><div class="skeleton skeleton-card tall"></div>
+  </div>
+  <p v-if="error" class="inline-notice warning" role="alert"><Icon name="warning" />{{ error }}</p>
+  <div v-if="runtimes.length" class="resource-columns" :aria-busy="loading">
+    <section v-for="runtime in runtimes" :key="runtime.id" class="resource-runtime" :class="runtime.id"
+      :aria-labelledby="runtime.id + '-resource-title'">
+      <header class="resource-runtime-head">
+        <span class="card-icon" :class="runtime.id" aria-hidden="true">
+          <template v-if="runtime.id === 'pi'">π</template><Icon v-else name="terminal" :size="18" />
+        </span>
+        <div><h2 :id="runtime.id + '-resource-title'">{{ runtime.title }}</h2><p>{{ runtime.caption }}</p></div>
+      </header>
+      <dl class="resource-roles" aria-label="角色资源范围">
+        <div v-for="role in runtime.roles" :key="role.name">
+          <dt>{{ role.name }}</dt><dd>{{ role.text }}</dd>
+        </div>
+      </dl>
+      <p v-if="runtime.trustRestricted" class="resource-note warning-text"><Icon name="warning" :size="13" />Pi 需要信任此项目才能读取项目资源。</p>
+      <section class="resource-group" :aria-labelledby="runtime.id + '-skills-title'">
+        <h3 :id="runtime.id + '-skills-title'"><span class="group-title"><Icon name="book" :size="14" />Skills</span>
+          <span v-if="runtime.skills.state !== 'unavailable'" class="count">{{ runtime.skills.items.length }}</span>
+        </h3>
+        <p v-if="runtime.skills.state === 'unavailable'" class="warning-text resource-note">无法读取 Skills 清单。</p>
+        <p v-else-if="runtime.skills.state === 'partial'" class="muted resource-note">部分 Skills 需要检查原生设置或文件。</p>
+        <p v-else-if="!runtime.skills.items.length" class="muted resource-note">没有发现 Skills。</p>
+        <ul v-if="runtime.skills.items.length" class="resource-list">
+          <li v-for="(item, index) in runtime.skills.items" :key="item.name + index" :class="{ invalid: item.access === 'invalid' }">
+            <code>{{ item.name }}</code>
+            <span class="resource-meta">
+              {{ sourceLabels[item.source] }}
+              <span v-if="item.access === 'explicit'"> · 显式调用</span>
+              <span v-if="item.access === 'invalid'" class="warning-text"> · 配置异常</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+      <section class="resource-group" :aria-labelledby="runtime.id + '-mcp-title'">
+        <h3 :id="runtime.id + '-mcp-title'"><span class="group-title"><Icon name="plug" :size="14" />MCP 服务器</span>
+          <span v-if="runtime.mcp.state !== 'unavailable'" class="count">{{ runtime.mcp.items.length + (runtime.masterMcp ? 1 : 0) }}</span>
+        </h3>
+        <p v-if="runtime.mcpDisabled" class="resource-note warning-text">Pi 原生 MCP 扩展已停用，下方为配置清单。</p>
+        <p v-if="runtime.mcp.state === 'unavailable'" class="warning-text resource-note">无法读取原生 MCP 清单。</p>
+        <p v-else-if="runtime.mcp.state === 'partial'" class="muted resource-note">部分 MCP 条目需要检查原生配置。</p>
+        <p v-else-if="!runtime.mcp.items.length" class="muted resource-note">没有发现原生 MCP 服务器。</p>
+        <ul v-if="runtime.masterMcp || runtime.mcp.items.length" class="resource-list">
+          <li v-if="runtime.masterMcp">
+            <code>{{ runtime.masterMcp.name }}</code>
+            <span class="resource-meta">Master 注入 · {{ transportLabels[runtime.masterMcp.transport] }}</span>
+          </li>
+          <li v-for="(item, index) in runtime.mcp.items" :key="item.name + index" :class="{ off: !item.enabled }">
+            <code>{{ item.name }}</code>
+            <span class="resource-meta">
+              {{ sourceLabels[item.source] }}
+              <span v-if="item.transport"> · {{ transportLabels[item.transport] }}</span>
+              <span> · {{ item.enabled ? '已配置启用' : '已停用' }}</span>
+            </span>
+          </li>
+        </ul>
+      </section>
+      <p v-if="runtime.id === 'pi'" class="resource-note muted">动态注册的资源和服务器连接状态以 Pi 原生会话为准。</p>
+    </section>
+  </div>
+</section>

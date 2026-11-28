@@ -42,7 +42,7 @@ try {
   process.once('exit', release);
   const app = await createServer(data);
   const url = await app.listen({ port, host: '127.0.0.1' });
-  console.log('Pi Dev Workbench · ' + url);
+  console.log('ModelRoute Workbench · ' + url);
   const stop = async () => {
     await app.close();
     release();
