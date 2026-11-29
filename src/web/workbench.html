@@ -27,7 +27,8 @@
       <ThemeSwitch class="topbar-theme" />
     </div>
   </header>
-  <div class="layout" :class="{ 'settings-layout': tab !== 'chat', 'show-mobile-tasks': mobileTasks }">
+  <div class="layout" :class="{ 'settings-layout': tab !== 'chat', 'show-mobile-tasks': mobileTasks }"
+    :style="{ '--task-extra-width': taskExtraWidth + 'px' }">
     <div class="scrim" aria-hidden="true" @click="navOpen = false; mobileTasks = false"></div>
     <aside id="sidebar" class="sidebar" :aria-label="trashOpen ? '回收站' : '项目与对话'">
       <div v-if="trashOpen" class="trash-heading">
@@ -102,7 +103,7 @@
             <h2>{{ project?.name || '工作区' }}</h2>
             <p v-if="project" :title="project.directory">{{ project.directory }}</p>
           </div>
-          <button class="btn sm mobile-task-toggle" :aria-expanded="mobileTasks" @click="mobileTasks = !mobileTasks">
+          <button class="btn sm mobile-task-toggle" aria-controls="task-pane" :aria-expanded="mobileTasks" @click="mobileTasks = !mobileTasks">
             <Icon name="tasks" />{{ mobileTasks ? '隐藏任务' : '显示任务' }}
             <span v-if="pendingApprovals" class="badge attention" :title="pendingApprovals + ' 个待审批'">{{ pendingApprovals }}</span>
             <span v-else-if="runningTasks" class="badge" :title="runningTasks + ' 个进行中'">{{ runningTasks }}</span>
@@ -137,6 +138,16 @@
         <ResourceManager :project="project" />
       </div>
     </main>
+    <div v-if="tab === 'chat'" ref="taskResizeTrack" class="task-resize-track">
+      <div class="task-resize-handle" :class="{ dragging: resizingTaskPane }" role="separator" aria-orientation="vertical"
+        aria-label="调整任务面板宽度" aria-controls="task-pane" aria-valuemin="0"
+        :aria-valuemax="Math.round(taskResizeLimit)" :aria-valuenow="Math.round(taskResizeValue)"
+        :aria-valuetext="taskResizeValue ? '比默认宽度多 ' + Math.round(taskResizeValue) + ' 像素' : '默认宽度'"
+        :aria-disabled="taskResizeLimit < 1" :tabindex="taskResizeLimit < 1 ? -1 : 0"
+        :title="taskResizeLimit < 1 ? '当前窗口没有可调整的空间' : '拖动分割线，或使用左右方向键调整宽度'"
+        @pointerdown="startTaskResize" @pointermove="moveTaskResize" @pointerup="endTaskResize"
+        @pointercancel="endTaskResize" @lostpointercapture="endTaskResize" @keydown="taskResizeKey"></div>
+    </div>
     <TaskPanel v-if="tab === 'chat'" :detail="active" @close="mobileTasks = false" @cancel="command('/tasks/' + $event + '/cancel')"
       @approve="(id, value) => command('/sessions/' + sessionId + '/approvals/' + id, { value })" />
   </div>

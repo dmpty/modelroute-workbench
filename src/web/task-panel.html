@@ -1,4 +1,4 @@
-<aside class="task-pane" aria-label="任务">
+<aside id="task-pane" class="task-pane" aria-label="任务">
   <div class="pane-head">
     <h2>任务</h2>
     <div class="pane-meta">
@@ -34,7 +34,7 @@
     <TransitionGroup v-if="tasks.length" name="card" tag="ol" class="task-list">
       <li v-for="task in tasks" :key="task.id" class="task-item" :class="task.state">
         <span class="task-node" :class="task.state" aria-hidden="true"><Icon :name="stateIcons[task.state]" :size="18" /></span>
-        <details class="task-card" :class="task.state" :open="busyTaskStates.includes(task.state)">
+        <details class="task-card" :class="task.state">
           <summary>
             <div class="task-heading">
               <strong>{{ task.title }}</strong>
@@ -66,7 +66,8 @@
               </div>
             </div>
             <details v-if="task.activity.length" class="tool-log">
-              <summary><Icon name="wrench" :size="13" />任务活动 <span class="count">{{ task.activity.length }}</span><Icon name="chevron-down" :size="13" class="disclosure" /></summary>
+              <summary><Icon name="wrench" :size="13" />任务活动 <span class="count">{{ task.activityCount ?? task.activity.length }}</span><Icon name="chevron-down" :size="13" class="disclosure" /></summary>
+              <p v-if="(task.activityCount ?? 0) > task.activity.length" class="activity-note">仅保留最近 {{ task.activity.length }} 条活动。</p>
               <ol class="activity-list">
                 <li v-for="(event, index) in task.activity" :key="index" :class="event.kind">
                   <time>{{ clock(event.at) }}</time><div :class="{ 'warning-text': event.kind === 'warning' }">

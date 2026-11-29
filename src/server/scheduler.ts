@@ -4,7 +4,7 @@ import type { Task, TaskResult } from '../shared/types.js';
 import type { TaskInput } from './task-tool.js';
 import { errorText, inside } from './validation.js';
 
-type UpdateTask = (patch: Partial<Pick<Task, 'state' | 'model' | 'current' | 'percent' | 'activity'>>) => void;
+type UpdateTask = (patch: Partial<Pick<Task, 'state' | 'model' | 'current' | 'percent' | 'activity' | 'activityCount'>>) => void;
 
 interface Batch {
   sessionId: string;

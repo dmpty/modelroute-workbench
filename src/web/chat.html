@@ -39,11 +39,14 @@
           <summary>
             <Icon :name="message.process.thinking ? 'spark' : 'wrench'" :size="14" />
             <span>{{ message.process.thinking && message.process.activity.length ? '思考与工具调用' : message.process.thinking ? '思考' : '工具调用' }}</span>
-            <span v-if="message.process.activity.length" class="count">{{ message.process.activity.length }}</span>
+            <span v-if="message.process.activity.length" class="count">{{ message.process.activityCount ?? message.process.activity.length }}</span>
             <Icon name="chevron-down" :size="14" class="disclosure" />
           </summary>
           <div class="reply-process-body">
             <div v-if="message.process.thinking" class="thinking-text message-text">{{ message.process.thinking }}</div>
+            <p v-if="(message.process.activityCount ?? 0) > message.process.activity.length" class="activity-note">
+              仅保留最近 {{ message.process.activity.length }} 条活动。
+            </p>
             <ol v-if="message.process.activity.length" class="activity-list">
               <li v-for="(event, index) in message.process.activity" :key="index" :class="event.kind">
                 <time :datetime="event.at">{{ clock(event.at) }}</time>

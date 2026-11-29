@@ -8,6 +8,7 @@ import ModelManager from './models.js';
 import ResourceManager from './resources.js';
 import RoutingEditor from './routing.js';
 import TaskPanel from './task-panel.js';
+import { useTaskPaneResize } from './task-pane-resize.js';
 import { ThemeSwitch } from './theme.js';
 import template from './workbench.html?raw';
 import '@fontsource-variable/jetbrains-mono/wght.css';
@@ -55,6 +56,7 @@ createApp(defineComponent({
     const trashBusy = ref(false);
     const mobileTasks = ref(false);
     const navOpen = ref(false);
+    const taskPaneResize = useTaskPaneResize();
     let ws: WebSocket | undefined;
     let nextRefresh: number | undefined;
     let reconnect: number | undefined;
@@ -305,6 +307,7 @@ createApp(defineComponent({
 
     return {
       state, catalog, active, tab, tabs, project, routes, ready, error, connection, mobileTasks, navOpen,
+      ...taskPaneResize,
       pendingApprovals, runningTasks,
       sessionId, modelLabel, attachments, text, sending, uploading, approvalMode,
       dialog, directory, projectName, folderList, browse, leaf, notice, refresh, showProject, addProject,

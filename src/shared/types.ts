@@ -73,7 +73,7 @@ export interface Message {
   attachments: Attachment[];
   status: 'streaming' | 'done' | 'failed' | 'cancelled';
   createdAt: string;
-  process?: { thinking?: string; activity: Activity[] };
+  process?: { thinking?: string; activity: Activity[]; activityCount?: number };
 }
 
 export type TaskState = 'waiting' | 'routing' | 'running' | 'cancelling'
@@ -115,6 +115,7 @@ export interface Task {
   current?: string;
   percent?: number;
   activity: Activity[];
+  activityCount?: number;
   result?: TaskResult;
   createdAt: string;
   updatedAt: string;

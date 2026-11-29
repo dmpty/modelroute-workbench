@@ -251,13 +251,20 @@ input[type="checkbox"].switch:disabled { opacity: .5; }
 .dot.live { background: var(--accent); animation: pd-ping 1.8s var(--ease) infinite; }
 
 .layout {
+  --sidebar-width: clamp(220px, 16vw, 280px);
+  --task-base-width: clamp(304px, 24vw, 400px);
+  --chat-content-width: 820px;
+  --chat-gutter: 28px;
+  /* Give the task pane only the space beyond the full chat composer and its gutters. */
+  --task-extra-limit: max(0px, 100% - var(--sidebar-width) - var(--task-base-width) - var(--chat-content-width) - 2 * var(--chat-gutter));
+  --task-extra: min(var(--task-extra-width, 0px), var(--task-extra-limit));
   position: relative;
   flex: 1;
   display: grid;
-  grid-template-columns: clamp(220px, 16vw, 280px) minmax(0, 1fr) clamp(304px, 24vw, 400px);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr) calc(var(--task-base-width) + var(--task-extra));
   min-height: 0;
 }
-.settings-layout { grid-template-columns: clamp(220px, 16vw, 280px) minmax(0, 1fr); }
+.settings-layout { grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 .scrim { display: none; position: fixed; inset: var(--topbar) 0 0; z-index: 4; background: var(--scrim); animation: pd-fade-in var(--mid) ease; }
 
 /* ── Sidebar ────────────────────────────────────────────────────────── */
@@ -422,7 +429,7 @@ input[type="checkbox"].switch:disabled { opacity: .5; }
 .trace-rail::after { opacity: 1; animation: pd-signal 2.6s var(--ease) infinite; }
 .trace-rail:nth-of-type(4)::after { animation-delay: .8s; }
 
-.messages { display: grid; gap: 28px; width: min(100%, 820px); margin: 0 auto; padding: 28px 28px 16px; }
+.messages { display: grid; gap: 28px; width: min(100%, var(--chat-content-width)); margin: 0 auto; padding: 28px var(--chat-gutter) 16px; }
 .message { display: grid; gap: 10px; min-width: 0; }
 .message:last-child { animation: pd-rise var(--slow) var(--ease); }
 .message-header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; color: var(--text-3); font-size: 12px; }
@@ -487,6 +494,7 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 }
 .reply-process-body { display: grid; gap: 10px; max-height: 18rem; overflow: auto; padding: 10px 12px; }
 .thinking-text { padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--text-2); font-size: 12.5px; }
+.activity-note { color: var(--text-3); font-size: 11.5px; }
 .activity-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .activity-list li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
 .activity-list time { font: 10.5px var(--font-mono); color: var(--text-3); }
@@ -532,7 +540,7 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .typing i:nth-child(2) { animation-delay: .16s; }
 .typing i:nth-child(3) { animation-delay: .32s; }
 
-.composer-wrap { position: relative; padding: 8px 28px 20px; }
+.composer-wrap { position: relative; padding: 8px var(--chat-gutter) 20px; }
 .composer-wrap::before {
   content: "";
   position: absolute;
@@ -544,7 +552,7 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .composer {
   display: grid;
   gap: 6px;
-  max-width: 820px;
+  max-width: var(--chat-content-width);
   margin: 0 auto;
   padding: 10px 10px 8px 12px;
   border: 1px solid var(--line-strong);
@@ -654,6 +662,32 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .mode-check { margin-top: 2px; color: var(--accent); }
 
 /* ── Task pane ──────────────────────────────────────────────────────── */
+.task-resize-track {
+  position: absolute;
+  inset: 0 var(--task-base-width) 0 auto;
+  z-index: 2;
+  width: var(--task-extra-limit);
+  pointer-events: none;
+}
+.task-resize-handle {
+  position: absolute;
+  inset: 0 min(var(--task-extra-width, 0px), 100%) 0 auto;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  transform: translateX(50%);
+  color: var(--line-strong);
+  cursor: col-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.task-resize-handle::before { content: ""; width: 3px; height: 32px; border-radius: 99px; background: currentColor; }
+.task-resize-handle:not([aria-disabled="true"]):is(:hover, :focus-visible, .dragging) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.task-resize-handle:focus-visible { outline-offset: -2px; }
+.task-resize-handle[aria-disabled="true"] { cursor: default; }
 .task-pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
 .pane-head { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 10px 14px 10px 16px; border-bottom: 1px solid var(--line); }
 .pane-head h2 { font-size: 14px; font-weight: 650; }
@@ -673,8 +707,8 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .count-pill.attention { background: var(--attention-soft); color: var(--attention); }
 .active-count { background: var(--accent-soft); color: var(--accent); }
 .active-count .dot { width: 6px; height: 6px; flex-basis: 6px; }
-.task-scroll { flex: 1; overflow: auto; padding: 14px 14px 28px; }
-.approval-list { display: grid; gap: 10px; }
+.task-scroll { flex: 1; overflow: auto; padding: 0 14px 28px; }
+.approval-list { display: grid; gap: 10px; padding-top: 14px; }
 .approval-list:not(:empty) { margin-bottom: 18px; }
 .approval-card {
   position: relative;
@@ -740,7 +774,14 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .task-card.failed { border-color: var(--danger-line); }
 .task-card > summary { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; border-radius: var(--radius-lg); user-select: none; }
 .task-card > summary:hover .disclosure { color: var(--text); }
-.task-card[open] > summary { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.task-card[open] > summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--surface);
+}
 .task-heading { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .task-heading strong { font-size: 13px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .task-heading span { overflow: hidden; color: var(--text-3); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
@@ -749,7 +790,7 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 .status-tag:where(.routing, .running) { background: var(--accent-soft); color: var(--accent); }
 .status-tag.succeeded { background: var(--ok-soft); color: var(--ok); }
 .status-tag.failed { background: var(--danger-soft); color: var(--danger); }
-.task-body { display: grid; gap: 10px; padding: 12px; border-top: 1px solid var(--line); font-size: 12.5px; overflow-wrap: anywhere; }
+.task-body { display: grid; gap: 10px; padding: 12px; font-size: 12.5px; overflow-wrap: anywhere; }
 .task-body p { line-height: 1.6; }
 .task-prompt { padding-left: 10px; border-left: 2px solid var(--line-strong); color: var(--text-2); }
 .task-data { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 11.5px; }
@@ -1131,6 +1172,7 @@ details[open] > summary > .disclosure { transform: rotate(180deg); }
 /* ── Responsive ─────────────────────────────────────────────────────── */
 @media (max-width: 1050px) {
   .layout { grid-template-columns: clamp(200px, 22vw, 240px) minmax(0, 1fr); }
+  .task-resize-track { display: none; }
   .task-pane {
     position: fixed;
     z-index: 5;

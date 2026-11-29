@@ -20,6 +20,13 @@ import { Store, type StoredAttachment } from './store.js';
 import { type TaskInput, parseBatch } from './task-tool.js';
 import { errorText, InputError, object, projectPath, relativePath, string, strings } from './validation.js';
 
+const recentActivityLimit = 100;
+
+interface ActivityLog {
+  activity: Activity[];
+  activityCount: number;
+}
+
 interface Turn {
   session: Session;
   approvalMode: ApprovalMode;
@@ -133,13 +140,18 @@ export class Workbench {
       const start = offset;
       const end = messages[index + 1]?.createdAt;
       while (offset < legacy.length && (!end || legacy[offset].at < end)) offset++;
-      if (offset > start) message.process = {
-        ...message.process, activity: [...legacy.slice(start, offset), ...(message.process?.activity ?? [])],
-      };
+      if (offset > start) {
+        const process = message.process;
+        message.process = {
+          ...process,
+          activity: [...legacy.slice(start, offset), ...(process?.activity ?? [])],
+          activityCount: (process?.activityCount ?? process?.activity.length ?? 0) + offset - start,
+        };
+      }
     }
     return {
       session, messages, tasks: this.store.tasks(id), approvals: this.approvals.list(id),
-      activity: messages.flatMap(message => message.process?.activity ?? []).slice(-100),
+      activity: messages.flatMap(message => message.process?.activity ?? []).slice(-recentActivityLimit),
     };
   }
 
@@ -317,7 +329,9 @@ export class Workbench {
     const handle = this.store.sessionHandle(id);
     let streamed = '';
     let thinking = '';
-    const activity: Activity[] = [];
+    const log: ActivityLog = { activity: [], activityCount: 0 };
+    const snapshotProcess = (): Message['process'] => thinking || log.activityCount
+      ? { ...log, thinking: this.redactor.stream(thinking) } : undefined;
     let lastWrite = 0;
     let pending: NodeJS.Timeout | undefined;
     let finished = false;
@@ -326,8 +340,7 @@ export class Workbench {
       if (finished) return;
       lastWrite = Date.now();
       this.store.saveMessage(id, {
-        ...reply, text: this.redactor.stream(streamed),
-        process: thinking || activity.length ? { thinking: this.redactor.stream(thinking), activity } : undefined,
+        ...reply, text: this.redactor.stream(streamed), process: snapshotProcess(),
       });
       this.changed(id);
     };
@@ -355,8 +368,7 @@ export class Workbench {
             publish();
           },
           activity: (kind, title, detail) => {
-            activity.push(this.activity(kind, title, detail));
-            if (activity.length > 100) activity.shift();
+            this.recordActivity(log, kind, title, detail);
             publish();
           },
           handle: value => { this.store.setSessionHandle(id, value); },
@@ -378,9 +390,7 @@ export class Workbench {
     } finally {
       finished = true;
       if (pending) clearTimeout(pending);
-      if (thinking || activity.length) {
-        reply.process = { thinking: this.redactor.stream(thinking), activity };
-      }
+      reply.process = snapshotProcess();
       this.capabilities.delete(turn.token);
       this.turns.delete(id);
       this.store.finishTurn(id, reply);
@@ -392,10 +402,10 @@ export class Workbench {
     turn: Turn, task: Task, input: TaskInput, signal: AbortSignal, update: (patch: Partial<Task>) => void,
     lockProject: () => Promise<void>,
   ): Promise<TaskResult> {
-    const activity: Activity[] = [];
+    const log: ActivityLog = { activity: [], activityCount: 0 };
     const report: AgentHooks['activity'] = (kind, title, detail) => {
-      activity.push(this.activity(kind, title, detail));
-      update({ activity: activity.slice(-100), current: this.redactor.clean(title, 160) });
+      this.recordActivity(log, kind, title, detail);
+      update({ ...log, activity: [...log.activity], current: this.redactor.clean(title, 160) });
     };
     const selected = await this.route(turn, input.prompt, signal, report);
     if (!selected) return { status: 'failed', summary: '默认执行模型不可用。', files: [], artifacts: [] };
@@ -500,9 +510,13 @@ export class Workbench {
     return (request.model.kind === 'pi' ? this.pi : this.devin).run(request);
   }
 
-  private activity(kind: Activity['kind'], title: string, detail?: string): Activity {
-    return { kind, title: this.redactor.clean(title, 220), detail: detail ? this.redactor.clean(detail, 1600) : undefined,
-      at: new Date().toISOString() };
+  private recordActivity(log: ActivityLog, kind: Activity['kind'], title: string, detail?: string) {
+    log.activityCount++;
+    if (log.activity.length === recentActivityLimit) log.activity.shift();
+    log.activity.push({
+      kind, title: this.redactor.clean(title, 220), detail: detail ? this.redactor.clean(detail, 1600) : undefined,
+      at: new Date().toISOString(),
+    });
   }
 
   private async approve(sessionId: string, details: Omit<Approval, 'id'>, signal: AbortSignal, parent?: AbortSignal) {

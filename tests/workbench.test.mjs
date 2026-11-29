@@ -10,6 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { Redactor } from '../dist/server/config.js';
 import { createServer } from '../dist/server/http.js';
+import { PiAgent } from '../dist/server/pi-agent.js';
+import { Workbench } from '../dist/server/workbench.js';
 
 const piModel = 'pi:fixture:test-model';
 const scriptModel = 'script:fixture-asset:asset';
@@ -34,6 +36,62 @@ async function until(get, description, timeout = 35000) {
   } while (Date.now() < expires);
   throw new Error('Timed out waiting for ' + description);
 }
+
+test('Master and Worker keep counting activity after the recent history fills', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pi-devin-activity-test-')));
+  const previousConfig = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = join(root, 'pi');
+  const workbench = new Workbench(join(root, 'data'), () => {});
+  t.after(async () => {
+    await workbench.close();
+    if (previousConfig === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousConfig;
+    await rm(root, { recursive: true, force: true });
+  });
+  await workbench.catalog.saveProvider({
+    provider: 'fixture', modelId: 'test-model', name: 'Activity Fixture',
+    baseUrl: 'http://127.0.0.1:1/v1', api: 'openai-completions', apiKey: 'activity-fixture-key',
+  });
+  await workbench.catalog.setRouting({ masterId: piModel, routerId: piModel, defaultWorkerId: piModel });
+  workbench.setAddress(1);
+  const project = workbench.addProject({ directory: root });
+  const session = workbench.addSession({ projectId: project.id });
+  const readDetail = () => workbench.detail(session.id);
+  let running;
+  t.mock.method(PiAgent.prototype, 'run', async ({ role, hooks, bridge }) => {
+    if (role === 'router') return { text: piModel, files: [] };
+    if (role === 'master') {
+      hooks.thinking('Plan the fixture.');
+      for (let i = 1; i <= 105; i++) hooks.activity('tool', 'Master ' + i);
+      await workbench.dispatch('Bearer ' + bridge.token, {
+        tasks: [{ key: 'fixture', prompt: 'Report activity', writes: [] }],
+      });
+    } else {
+      for (let i = 1; i <= 112; i++) hooks.activity('tool', 'Worker ' + i);
+      running = await until(() => {
+        const detail = readDetail();
+        return detail.messages.at(-1).process?.activity.at(-1)?.title === 'Master 105' ? detail : undefined;
+      }, 'streaming activity', 5000);
+    }
+    return { text: 'Finished', files: [] };
+  });
+
+  workbench.send(session.id, { text: 'Report long activity' });
+  const done = await until(() => {
+    const detail = readDetail();
+    return detail.session.status === 'idle' ? detail : undefined;
+  }, 'finished turn', 5000);
+  assert.equal(running?.session.status, 'running');
+  assert.equal(running.tasks[0].state, 'running');
+  assert.equal(done.tasks[0].state, 'succeeded');
+  for (const detail of [running, done]) {
+    const master = detail.messages.at(-1).process;
+    const worker = detail.tasks[0];
+    assert.deepEqual([master.activityCount ?? master.activity.length, worker.activityCount ?? worker.activity.length], [105, 112]);
+    assert.deepEqual(master.activity.map(event => event.title), Array.from({ length: 100 }, (_, i) => 'Master ' + (i + 6)));
+    assert.deepEqual(worker.activity.map(event => event.title), Array.from({ length: 100 }, (_, i) => 'Worker ' + (i + 13)));
+  }
+});
 
 function sendCompletion(reply, delta, finish = 'stop') {
   reply.writeHead(200, { 'content-type': 'text/event-stream' });
