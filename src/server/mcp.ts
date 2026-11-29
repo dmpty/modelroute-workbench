@@ -1,4 +1,4 @@
-import { bridgeFromEnv, dispatch } from './bridge.js';
+import { bridgeFromEnv, dispatch, routerMcpName } from './bridge.js';
 import { jsonLines } from './process.js';
 import { dispatchName, dispatchDescription, dispatchSchema } from './task-tool.js';
 import { errorText } from './validation.js';
@@ -17,7 +17,7 @@ jsonLines(process.stdin, record => {
       case 'initialize':
         result = {
           protocolVersion: versions.has(record.params?.protocolVersion) ? record.params.protocolVersion : '2025-11-25',
-          serverInfo: { name: 'pi-devin-router', version: '0.1.0' },
+          serverInfo: { name: routerMcpName, version: '0.1.0' },
           capabilities: { tools: {} },
         };
         break;

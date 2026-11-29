@@ -8,6 +8,7 @@ import {
   SettingsManager, type PathMetadata,
 } from '@earendil-works/pi-coding-agent';
 import type { McpResource, ResourceInventory, ResourceList, ResourceSource, SkillResource } from '../shared/resources.js';
+import { routerMcpName } from './bridge.js';
 import type { Redactor } from './config.js';
 import { devinCommand } from './devin-agent.js';
 import { inside } from './validation.js';
@@ -208,5 +209,5 @@ export async function inspectResources(cwd: string, redactor: Redactor, nativeLi
       return item;
     }),
   ]);
-  return { pi, devin: { skills, mcp, masterMcp: { name: 'pi-devin-router', source: 'builtin', transport: 'stdio', enabled: true } } };
+  return { pi, devin: { skills, mcp, masterMcp: { name: routerMcpName, source: 'builtin', transport: 'stdio', enabled: true } } };
 }

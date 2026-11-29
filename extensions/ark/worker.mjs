@@ -132,7 +132,7 @@ async function seedance(context, key, signal) {
 
 async function save(context, name, url, base64, fallback, signal) {
   const root = await realpath(context.projectDir);
-  const outputRoot = join(root, '.pi-devin-artifacts');
+  const outputRoot = join(root, '.modelroute-workbench-artifacts');
   await mkdir(outputRoot, { recursive: true });
   await checkDirectory(root, outputRoot);
   const directory = join(outputRoot, context.taskId);

@@ -38,7 +38,7 @@ async function until(get, description, timeout = 35000) {
 }
 
 test('Master and Worker keep counting activity after the recent history fills', async t => {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'pi-devin-activity-test-')));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'modelroute-workbench-activity-test-')));
   const previousConfig = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = join(root, 'pi');
   const workbench = new Workbench(join(root, 'data'), () => {});
@@ -109,14 +109,14 @@ const call = (reply, name, args) => sendCompletion(reply, {
 }, 'tool_calls');
 
 test('Pi RPC dispatches each task, resolves an approval, serves artifacts and restores the Master', { timeout: 95000 }, async t => {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'pi-devin-workbench-test-')));
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'modelroute-workbench-test-')));
   const projectPath = join(base, 'project');
   const configPath = join(base, 'pi-config');
   const scriptPath = join(base, 'fixture-script');
   await Promise.all([projectPath, configPath, scriptPath].map(path => mkdir(path)));
   await writeFile(join(projectPath, 'AGENTS.md'), 'Follow ' + projectMarker + ' for this project.');
   process.env.PI_CODING_AGENT_DIR = configPath;
-  process.env.PI_DEVIN_DEVIN_BIN = join(base, 'no-devin.exe');
+  process.env.MODELROUTE_WORKBENCH_DEVIN_BIN = join(base, 'no-devin.exe');
   process.env.FIXTURE_PI_API_KEY = 'fixture-provider-key';
   let app;
   let ws;
@@ -203,7 +203,7 @@ test('Pi RPC dispatches each task, resolves an approval, serves artifacts and re
       if (ctx.getCredential('FIXTURE_KEY') !== '${scriptSecret}') throw new Error('Missing fixture credential');
       if (!ctx.prompt.includes('${projectMarker}') || ctx.taskPrompt !== 'Produce an artifact') throw new Error('Project instructions missing');
       ctx.progress('secret ' + ctx.getCredential('FIXTURE_KEY'), 25);
-      const path = '.pi-devin-artifacts/' + ctx.taskId + '/asset.txt';
+      const path = '.modelroute-workbench-artifacts/' + ctx.taskId + '/asset.txt';
       const local = join(ctx.projectDir, path);
       await mkdir(dirname(local), { recursive: true });
       await writeFile(local, 'fixture asset');

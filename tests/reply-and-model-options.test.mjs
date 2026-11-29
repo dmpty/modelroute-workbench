@@ -4,7 +4,7 @@ import { renderReply } from '../dist/shared/reply-markdown.js';
 import { filterModels } from '../dist/shared/model-options.js';
 
 test('model replies render Markdown and preserve native Windows image references', () => {
-  const path = String.raw`E:\workspace\.pi-devin-artifacts\task\picture.png`;
+  const path = String.raw`E:\workspace\.modelroute-workbench-artifacts\task\picture.png`;
   const html = renderReply('## 结果\n\n**已生成**\n\n![图片](' + path + ')\n\n[打开](<file:///E:/workspace/with%20space.png>)', 'session-id');
   assert.match(html, /<h2>结果<\/h2>/);
   assert.match(html, /<strong>已生成<\/strong>/);
@@ -14,7 +14,7 @@ test('model replies render Markdown and preserve native Windows image references
 });
 
 test('Windows relative image paths work in bare links, angle destinations and Markdown references', () => {
-  const path = String.raw`.\.pi-devin-artifacts\task\picture.png`;
+  const path = String.raw`.\.modelroute-workbench-artifacts\task\picture.png`;
   const html = renderReply('![bare](' + path + ')\n\n![angle](<' + path + '>)\n\n![reference][image]\n\n[image]: <' + path + '>', 'id');
   assert.equal(html.split('path=' + encodeURIComponent(path)).length - 1, 6, html);
 });

@@ -3,7 +3,7 @@ import Icon from './icons.js';
 
 export type ThemePreference = 'light' | 'system' | 'dark';
 
-const storageKey = 'pi-devin.theme';
+const storageKey = 'modelroute-workbench.theme';
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
 const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 const stored = localStorage.getItem(storageKey);

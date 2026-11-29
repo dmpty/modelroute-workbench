@@ -34,8 +34,8 @@ createApp(defineComponent({
     const catalog = ref<ModelSettings>();
     const detail = ref<SessionDetail>();
     const tab = ref<Tab>('chat');
-    const projectId = ref(localStorage.getItem('pi-devin.project') ?? '');
-    const sessionId = ref(localStorage.getItem('pi-devin.session') ?? '');
+    const projectId = ref(localStorage.getItem('modelroute-workbench.project') ?? '');
+    const sessionId = ref(localStorage.getItem('modelroute-workbench.session') ?? '');
     const connection = ref('连接中');
     const error = ref('');
     const sending = ref(false);
@@ -174,8 +174,8 @@ createApp(defineComponent({
     });
 
     function storeSelection() {
-      localStorage.setItem('pi-devin.project', projectId.value);
-      localStorage.setItem('pi-devin.session', sessionId.value);
+      localStorage.setItem('modelroute-workbench.project', projectId.value);
+      localStorage.setItem('modelroute-workbench.session', sessionId.value);
     }
     function selectSession(id: string) {
       sessionId.value = id;

@@ -3,8 +3,8 @@ import { basename, extname, join } from 'node:path';
 import type { Artifact } from '../shared/types.js';
 import { projectPath, relativePath } from './validation.js';
 
-export const assetFolder = '.pi-devin-artifacts';
-const ignored = new Set(['.git', 'node_modules', '.venv', 'vendor', '.pi-devin-data', assetFolder]);
+export const assetFolder = '.modelroute-workbench-artifacts';
+const ignored = new Set(['.git', 'node_modules', '.venv', 'vendor', '.modelroute-workbench-data', assetFolder]);
 const image = new Set(['.png', '.jpeg', '.jpg', '.webp', '.gif', '.avif']);
 const video = new Set(['.mp4', '.webm', '.mov']);
 

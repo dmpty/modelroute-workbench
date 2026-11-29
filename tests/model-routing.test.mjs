@@ -8,7 +8,7 @@ import { ModelCatalog } from '../dist/server/model-settings.js';
 import { workerChoices } from '../dist/shared/model-options.js';
 
 test('keeps a hidden model in existing rules without offering it to new routes', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'pi-devin-models-'));
+  const directory = mkdtempSync(join(tmpdir(), 'modelroute-workbench-models-'));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   const model = id => ({
     id, kind: 'script', provider: 'test', modelId: id, label: id, available: true,
@@ -50,7 +50,7 @@ test('routes distinct thinking levels of the same worker model to different choi
 });
 
 test('adds advertised Fusion pairs and verifies thinking levels for the specific model', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'pi-devin-fusion-'));
+  const directory = mkdtempSync(join(tmpdir(), 'modelroute-workbench-fusion-'));
   t.after(() => rmSync(directory, { force: true, recursive: true }));
   const modelId = 'fusion-swe-2-medium-fast-sidekick-friend-medium';
   const id = 'devin:devin:' + modelId;

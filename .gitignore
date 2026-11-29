@@ -8,9 +8,9 @@ npm-debug.log*
 !.env.example
 .local/
 *.tgz
-.pi-devin/
-.pi-devin-data/
-.pi-devin-artifacts/
+.modelroute-workbench/
+.modelroute-workbench-data/
+.modelroute-workbench-artifacts/
 promo-video
 
 # Local development notes

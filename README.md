@@ -28,12 +28,14 @@ npm start
 
 | 环境变量 | 用途 |
 | --- | --- |
-| `PI_DEVIN_PORT` | 本机监听端口，默认 `4317`。 |
-| `PI_DEVIN_DATA_DIR` | 工作台 SQLite、配置和附件目录，默认 `~/.pi-devin`。 |
-| `PI_DEVIN_DEVIN_BIN` | 从官方渠道安装的 Devin CLI 可执行文件路径。默认查找系统 PATH 和 Windows 官方安装位置。 |
+| `MODELROUTE_WORKBENCH_PORT` | 本机监听端口，默认 `4317`。 |
+| `MODELROUTE_WORKBENCH_DATA_DIR` | 工作台 SQLite、配置和附件目录，默认 `~/.modelroute-workbench`。 |
+| `MODELROUTE_WORKBENCH_DEVIN_BIN` | 从官方渠道安装的 Devin CLI 可执行文件路径。默认查找系统 PATH 和 Windows 官方安装位置。 |
 | `PI_CODING_AGENT_DIR` | Pi 原生凭证和配置目录，默认 `~/.pi/agent`。 |
 | `ARK_API_KEY` | 火山方舟凭证。也可以在模型管理页面配置。 |
 | `ARK_SEEDREAM_MODEL`、`ARK_SEEDANCE_MODEL` | 火山方舟模型或推理接入点 ID。也可以在界面中配置。 |
+
+从旧版升级时，请将启动脚本改用 `modelroute-workbench` 命令和表中的新变量。工作台不会移动现有数据；如需继续使用原有会话、配置和附件，启动前将 `MODELROUTE_WORKBENCH_DATA_DIR` 指向旧版实际使用的数据目录。
 
 ## 使用
 
@@ -105,7 +107,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 export default async function run(context) {
-  const path = '.pi-devin-artifacts/' + context.taskId + '/note.txt';
+  const path = '.modelroute-workbench-artifacts/' + context.taskId + '/note.txt';
   const target = join(context.projectDir, path);
   context.progress('正在保存文本', 40);
   await mkdir(dirname(target), { recursive: true });
@@ -119,7 +121,7 @@ export default async function run(context) {
 }
 ```
 
-状态可以是 `succeeded`、`failed` 或 `cancelled`。失败可补充 `error`。文件和素材路径限定在项目内。内置 Ark 扩展支持图片和视频参考输入，使用任务独占的 `.pi-devin-artifacts/<任务 ID>/` 存放素材。Seedance 取消会结束本地轮询，并尝试通过方舟接口取消远端排队任务。[Seedream API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) · [Seedance API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
+状态可以是 `succeeded`、`failed` 或 `cancelled`。失败可补充 `error`。文件和素材路径限定在项目内。内置 Ark 扩展支持图片和视频参考输入，使用任务独占的 `.modelroute-workbench-artifacts/<任务 ID>/` 存放素材。Seedance 取消会结束本地轮询，并尝试通过方舟接口取消远端排队任务。[Seedream API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) · [Seedance API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)
 
 扩展默认读取项目根目录的 `AGENTS.md`，并兼容其他大小写拼写。文件上限 64 KiB，使用 UTF-8。Seedream 和 Seedance 已在脚本中跳过项目指令，只收到原始提示词。Suno 等模型的扩展可以使用同一入口设置。
 

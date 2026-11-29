@@ -8,8 +8,7 @@
     "node": ">=22.19.0"
   },
   "bin": {
-    "modelroute-workbench": "./dist/server/main.js",
-    "pi-devin": "./dist/server/main.js"
+    "modelroute-workbench": "./dist/server/main.js"
   },
   "files": [
     "dist",

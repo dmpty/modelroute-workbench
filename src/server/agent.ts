@@ -1,4 +1,5 @@
 import type { Activity, Approval, ApprovalMode, Model, Role } from '../shared/types.js';
+import { routerMcpName } from './bridge.js';
 import type { StoredAttachment } from './store.js';
 
 export interface AgentHooks {
@@ -41,7 +42,7 @@ export interface Agent {
 }
 
 export const masterPrompt = 'You are the Master for the user’s local project. Continue the conversation in the user’s language. '
-  + 'For concrete work, use the dispatch_tasks tool (also available from the pi-devin-router MCP server). '
+  + `For concrete work, use the dispatch_tasks tool (also available from the ${routerMcpName} MCP server). `
   + 'Use self-contained task text, declare project-relative write paths for independent tasks, and say what must be verified. '
   + 'Omit writes for shell command tasks or tools with unknown write effects so they can take an exclusive project lock. '
   + 'Put dependencies between tasks that need earlier output or touch the same area. Use only attachment IDs provided in the conversation. '

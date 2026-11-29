@@ -16,7 +16,7 @@ const spec = (key, extra = {}) => ({ key, prompt: `Implement ${key}`, ...extra }
 const result = summary => ({ status: 'succeeded', summary, files: [], artifacts: [] });
 
 test('rejects duplicate keys, unknown dependencies, cycles and traversal', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pi-devin-test-'));
+  const root = await mkdtemp(join(tmpdir(), 'modelroute-workbench-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   assert.throws(() => parseBatch({ tasks: [spec('a'), spec('a')] }, root), /重复/);
   assert.throws(() => parseBatch({ tasks: [spec('a', { dependsOn: ['b'] })] }, root), /依赖不存在/);
@@ -27,7 +27,7 @@ test('rejects duplicate keys, unknown dependencies, cycles and traversal', async
 });
 
 test('starts unrelated workers together and serializes overlapping writes across batches', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pi-devin-test-'));
+  const root = await mkdtemp(join(tmpdir(), 'modelroute-workbench-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scheduler = new TaskScheduler(4);
   const a = gate();
@@ -61,7 +61,7 @@ test('starts unrelated workers together and serializes overlapping writes across
 });
 
 test('cancelled work keeps its lock until it exits and skips dependent work', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pi-devin-test-'));
+  const root = await mkdtemp(join(tmpdir(), 'modelroute-workbench-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scheduler = new TaskScheduler(4);
   const active = gate();
@@ -94,7 +94,7 @@ test('cancelled work keeps its lock until it exits and skips dependent work', as
 });
 
 test('workers can widen a lock after routing without overlapping or deadlocking', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pi-devin-test-'));
+  const root = await mkdtemp(join(tmpdir(), 'modelroute-workbench-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scheduler = new TaskScheduler(3);
   const allRouting = gate();

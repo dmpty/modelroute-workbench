@@ -15,7 +15,7 @@ test('project trash persists across restarts and keeps individually deleted sess
   const localFile = join(directory, 'keep.txt');
   await writeFile(localFile, 'project file');
   process.env.PI_CODING_AGENT_DIR = join(root, 'pi');
-  process.env.PI_DEVIN_DEVIN_BIN = join(root, 'no-devin');
+  process.env.MODELROUTE_WORKBENCH_DEVIN_BIN = join(root, 'no-devin');
   let app;
   t.after(async () => {
     await app?.close();

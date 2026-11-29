@@ -10,7 +10,7 @@ import {
 } from '@agentclientprotocol/sdk';
 import type { Model } from '../shared/types.js';
 import { attachmentNote, type Agent, type RunAgent } from './agent.js';
-import { bridgeTokenEnv, bridgeUrlEnv } from './bridge.js';
+import { bridgeTokenEnv, bridgeUrlEnv, routerMcpName } from './bridge.js';
 import { devinPermissionModes, requestApprovalConfig } from './devin-permissions.js';
 import { closed, launch, stop } from './process.js';
 import { allowsFileWrite, errorText, hasWholeProjectScope, modelId } from './validation.js';
@@ -20,7 +20,7 @@ const deadline = (signal: AbortSignal) => ({ cancellationSignal: signal, stopWai
 type ConnectionAgent = ReturnType<ClientApp['connect']>['agent'];
 
 export function devinCommand() {
-  if (process.env.PI_DEVIN_DEVIN_BIN) return process.env.PI_DEVIN_DEVIN_BIN;
+  if (process.env.MODELROUTE_WORKBENCH_DEVIN_BIN) return process.env.MODELROUTE_WORKBENCH_DEVIN_BIN;
   if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
     const official = join(process.env.LOCALAPPDATA, 'devin', 'cli', 'bin', 'devin.exe');
     if (existsSync(official)) return official;
@@ -223,7 +223,7 @@ export class DevinAgent implements Agent {
     });
     const agent = connection.agent;
     const mcpServers: McpServer[] = request.bridge ? [{
-      name: 'pi-devin-router', command: process.execPath, args: [mcp],
+      name: routerMcpName, command: process.execPath, args: [mcp],
       env: [
         { name: bridgeUrlEnv, value: request.bridge.url },
         { name: bridgeTokenEnv, value: request.bridge.token },

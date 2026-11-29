@@ -1,7 +1,8 @@
 import type { Bridge } from './agent.js';
 
-export const bridgeUrlEnv = 'PI_DEVIN_BRIDGE_URL';
-export const bridgeTokenEnv = 'PI_DEVIN_BRIDGE_TOKEN';
+export const routerMcpName = 'modelroute-workbench-router';
+export const bridgeUrlEnv = 'MODELROUTE_WORKBENCH_BRIDGE_URL';
+export const bridgeTokenEnv = 'MODELROUTE_WORKBENCH_BRIDGE_TOKEN';
 
 export function bridgeFromEnv(): Bridge {
   const url = process.env[bridgeUrlEnv];

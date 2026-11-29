@@ -24,8 +24,8 @@ test('MCP stdio lists the dispatch tool and forwards a correlated tool call', { 
   const child = spawn(process.execPath, [fileURLToPath(new URL('../dist/server/mcp.js', import.meta.url))], {
     env: {
       ...process.env,
-      PI_DEVIN_BRIDGE_URL: 'http://127.0.0.1:' + fixture.address().port + '/internal/dispatch',
-      PI_DEVIN_BRIDGE_TOKEN: 'fixture-capability',
+      MODELROUTE_WORKBENCH_BRIDGE_URL: 'http://127.0.0.1:' + fixture.address().port + '/internal/dispatch',
+      MODELROUTE_WORKBENCH_BRIDGE_TOKEN: 'fixture-capability',
     },
     stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true,
   });
@@ -47,6 +47,7 @@ test('MCP stdio lists the dispatch tool and forwards a correlated tool call', { 
   }
   const init = await rpc(1, 'initialize', { protocolVersion: '2025-11-25' });
   assert.equal(init.protocolVersion, '2025-11-25');
+  assert.equal(init.serverInfo.name, 'modelroute-workbench-router');
   const catalog = await rpc(2, 'tools/list');
   assert.equal(catalog.tools[0].name, 'dispatch_tasks');
   assert.ok(catalog.tools[0].inputSchema.properties.tasks);
@@ -57,7 +58,7 @@ test('MCP stdio lists the dispatch tool and forwards a correlated tool call', { 
 });
 
 test('Seedance polls task status and saves returned video without sending the auth header to the media host', { timeout: 12000 }, async t => {
-  const directory = await realpath(await mkdtemp(join(tmpdir(), 'pi-devin-ark-test-')));
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'modelroute-workbench-ark-test-')));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const fixture = Buffer.from('video fixture bytes');
   const seen = [];
@@ -78,6 +79,7 @@ test('Seedance polls task status and saves returned video without sending the au
   });
   assert.equal(result.status, 'succeeded');
   assert.deepEqual(progress, [5, 90, 100]);
+  assert.match(result.artifacts[0].path, /^\.modelroute-workbench-artifacts\/fixture-task\//);
   assert.deepEqual(await readFile(join(directory, result.artifacts[0].path)), fixture);
   assert.equal(seen[0].headers.authorization, 'Bearer fixture-key');
   assert.deepEqual(JSON.parse(seen[0].body).content, [{ type: 'text', text: 'A short video' }]);

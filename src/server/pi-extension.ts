@@ -6,7 +6,7 @@ import { allowsFileWrite, hasWholeProjectScope } from './validation.js';
 const readTools = new Set(['read', 'grep', 'find', 'ls', 'tool_search', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']);
 
 export default function extension(pi: ExtensionAPI) {
-  if (process.env.PI_DEVIN_ROLE === 'master') {
+  if (process.env.MODELROUTE_WORKBENCH_ROLE === 'master') {
     pi.registerTool({
       name: dispatchName,
       label: '分发任务',
@@ -18,10 +18,10 @@ export default function extension(pi: ExtensionAPI) {
       },
     });
   }
-  if (process.env.PI_DEVIN_ROLE !== 'worker') return;
+  if (process.env.MODELROUTE_WORKBENCH_ROLE !== 'worker') return;
 
-  const writes = JSON.parse(process.env.PI_DEVIN_WRITE_SCOPE || 'null') as string[] | null;
-  const approvalMode = process.env.PI_DEVIN_APPROVAL_MODE;
+  const writes = JSON.parse(process.env.MODELROUTE_WORKBENCH_WRITE_SCOPE || 'null') as string[] | null;
+  const approvalMode = process.env.MODELROUTE_WORKBENCH_APPROVAL_MODE;
   pi.on('tool_call', async (event, ctx) => {
     if (readTools.has(event.toolName)) return;
     const input = event.input as Record<string, unknown>;

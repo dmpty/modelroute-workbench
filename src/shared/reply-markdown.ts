@@ -11,7 +11,7 @@ function preserveWindowsPath(raw: string, href: string, hasTitle: boolean) {
   const target = raw.trim();
   const destination = target.startsWith('<') && target.includes('>') ? target.slice(1, target.indexOf('>'))
     : hasTitle ? target.split(/\s+/)[0] : target;
-  // CommonMark consumes the backslash in paths such as workspace\.pi-devin-artifacts.
+  // CommonMark consumes the backslash in paths such as workspace\.modelroute-workbench-artifacts.
   const relativeWindowsPath = !/^[a-z][a-z\d+.-]*:/i.test(destination) && /\\[\p{L}\p{N}._-]/u.test(destination);
   return windowsPath.test(destination) || relativeWindowsPath ? destination : href;
 }

@@ -13,7 +13,7 @@ const inspectContext = `function run({ prompt, taskPrompt, projectInstructions }
 }`;
 
 async function fixture(t, source = 'export default ' + inspectContext, entry = 'worker.mjs') {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'pi-devin-script-instructions-')));
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'modelroute-workbench-script-instructions-')));
   t.after(() => rm(base, { recursive: true, force: true }));
   const projectDir = join(base, 'project');
   const scriptDir = join(base, 'extension');

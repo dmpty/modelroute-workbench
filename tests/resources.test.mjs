@@ -9,7 +9,7 @@ import { Redactor } from '../dist/server/config.js';
 import { inspectResources } from '../dist/server/resources.js';
 
 async function fixture(t) {
-  const root = await mkdtemp(join(tmpdir(), 'pi-devin-resources-'));
+  const root = await mkdtemp(join(tmpdir(), 'modelroute-workbench-resources-'));
   const cwd = join(root, 'project');
   const agentDir = join(root, 'pi-agent');
   await mkdir(cwd);
@@ -92,7 +92,7 @@ test('Devin inventory preserves safe metadata and keeps the Master MCP separate'
     { name: 'native-two', source: 'project', access: 'explicit' },
   ]);
   assert.deepEqual(inventory.devin.mcp.items, [{ name: 'devin-native', source: 'project', transport: 'http', enabled: false }]);
-  assert.deepEqual(inventory.devin.masterMcp, { name: 'pi-devin-router', source: 'builtin', transport: 'stdio', enabled: true });
+  assert.deepEqual(inventory.devin.masterMcp, { name: 'modelroute-workbench-router', source: 'builtin', transport: 'stdio', enabled: true });
   assert.doesNotMatch(JSON.stringify(inventory), /private-|config\.json|base_dir/);
 });
 
@@ -114,6 +114,6 @@ test('an unavailable native list leaves the other resource lists usable', async 
   });
   assert.deepEqual(inventory.devin.skills, { items: [], state: 'ready' });
   assert.deepEqual(inventory.devin.mcp, { items: [], state: 'unavailable' });
-  assert.equal(inventory.devin.masterMcp.name, 'pi-devin-router');
+  assert.equal(inventory.devin.masterMcp.name, 'modelroute-workbench-router');
   assert.doesNotMatch(JSON.stringify(inventory), /raw CLI stderr/);
 });

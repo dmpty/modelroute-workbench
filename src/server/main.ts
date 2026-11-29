@@ -7,8 +7,8 @@ import { Redactor } from './config.js';
 import { createServer } from './http.js';
 import { errorText } from './validation.js';
 
-const port = Number(process.env.PI_DEVIN_PORT ?? '4317');
-const data = resolve(process.env.PI_DEVIN_DATA_DIR ?? join(homedir(), '.pi-devin'));
+const port = Number(process.env.MODELROUTE_WORKBENCH_PORT ?? '4317');
+const data = resolve(process.env.MODELROUTE_WORKBENCH_DATA_DIR ?? join(homedir(), '.modelroute-workbench'));
 
 function lock(directory: string) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -37,7 +37,7 @@ function lock(directory: string) {
 }
 
 try {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PI_DEVIN_PORT 必须是有效端口。');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MODELROUTE_WORKBENCH_PORT 必须是有效端口。');
   const release = lock(data);
   process.once('exit', release);
   const app = await createServer(data);
